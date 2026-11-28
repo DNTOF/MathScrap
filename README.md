@@ -151,9 +151,9 @@ A lone σ that the model reads as `0`, `Y`, or `u` is rewritten to `sigma` only 
 | `public/models/comer/vocab.json` | 词表。 / Vocabulary. |
 | `dist/ort/ort-wasm-simd-threaded.wasm` | 构建时从 onnxruntime-web 复制。运行时不再访问 node_modules 或公共 CDN。 / Copied from onnxruntime-web at build time. Runtime does not read node_modules or a public CDN. |
 
-模型字节的 SHA-256 记在 `scripts/ocr-model-pins.json`，`npm run test:ocr-resources` 与打包前校验都会核对。
+模型字节的 SHA-256 记在 `scripts/ocr-model-pins.json`，`npx tsx scripts/ocr-real-smoke.ts` 的哈希门与打包前校验（`scripts/verify-packaged-dist.mjs`）都会核对。
 
-The model bytes' SHA-256 values live in `scripts/ocr-model-pins.json`; `npm run test:ocr-resources` and the pre-packaging verification both check them.
+The model bytes' SHA-256 values live in `scripts/ocr-model-pins.json`; the hash gate in `npx tsx scripts/ocr-real-smoke.ts` and the pre-packaging verification (`scripts/verify-packaged-dist.mjs`) both check them.
 
 ## AI 和 MCP / AI and MCP
 
