@@ -33,7 +33,12 @@ function lockVersion(text, name) {
 }
 
 export function collectVersions(root) {
-  const base = new URL(root.endsWith('/') ? root : `${root}/`, 'file:')
+  // A filesystem path (temp tree in the smoke, the repo root in CI) is not a
+  // valid URL base on Windows - backslashes and the drive letter collapse.
+  // pathToFileURL turns it into file:///... on every platform first.
+  const base = root.startsWith('file:')
+    ? new URL(root.endsWith('/') ? root : `${root}/`)
+    : new URL(`${pathToFileURL(root.endsWith('/') ? root.slice(0, -1) : root).href}/`)
   const pkg = JSON.parse(read(base, 'package.json'))
   const lock = JSON.parse(read(base, 'package-lock.json'))
   const tauri = JSON.parse(read(base, 'src-tauri/tauri.conf.json'))
