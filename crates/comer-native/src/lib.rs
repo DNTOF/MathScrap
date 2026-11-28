@@ -5,6 +5,7 @@
 
 pub mod bind;
 pub mod decode;
+pub mod dml_probe;
 pub mod engine;
 pub mod gate;
 pub mod preprocess;

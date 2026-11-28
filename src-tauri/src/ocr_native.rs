@@ -49,8 +49,10 @@ impl NativeOcrPaths {
     /// Bundle resources first (installed app), then the directory holding the
     /// executable — `tauri dev` and plain cargo runs get the same files staged
     /// there by the build script. The lookup rules themselves live in
-    /// [`crate::ocr_paths`], pure and tested without a Tauri runtime.
-    pub fn resolve(app: &tauri::AppHandle) -> Result<NativeOcrPaths, String> {
+    /// [`crate::ocr_paths`], pure and tested without a Tauri runtime. Generic
+    /// over the runtime so the packaged-layout probe can drive it with tauri's
+    /// mock runtime.
+    pub fn resolve<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<NativeOcrPaths, String> {
         resolve_roots(&candidate_roots(app.path().resource_dir().ok(), current_exe_dir()))
     }
 }

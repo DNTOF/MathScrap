@@ -9,6 +9,7 @@
     "lint": "oxlint --deny-warnings",
     "preview": "vite preview",
     "test:pack": "tsx scripts/pack-smoke.ts && tsx scripts/i18n-smoke.ts",
+    "test:windows-package": "node scripts/check-windows-package.mjs",
     "test:i18n": "tsx scripts/i18n-smoke.ts",
     "test:ocr-resources": "node scripts/check-ocr-resources.mjs",
     "test:parity-extended": "tsx scripts/parity-extended.ts",
