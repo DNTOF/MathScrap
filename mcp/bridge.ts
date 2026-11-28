@@ -90,7 +90,7 @@ export function createBridge() {
         const body = parseObject(await readBody(req, 1_000_000))
         const name = typeof body.name === 'string' ? body.name : ''
         if (!name) {
-          sendJson(res, 400, { ok: false, error: '缺少工具名' }, MARK)
+          sendJson(res, 400, { ok: false, error: '缺少工具名：请求体形如 {"name":"page_read","arguments":{}}' }, MARK)
           return true
         }
         const args = body.arguments && typeof body.arguments === 'object' ? (body.arguments as Record<string, unknown>) : {}
@@ -98,7 +98,7 @@ export function createBridge() {
         sendJson(res, out.ok ? 200 : 502, out, MARK)
         return true
       }
-      sendJson(res, 404, { ok: false, error: '未知桥接路径' }, MARK)
+      sendJson(res, 404, { ok: false, error: `未知桥接路径 ${path}（可用：/__mathscrap/bridge/call）` }, MARK)
       return true
     } catch (e) {
       const message = e instanceof Error ? e.message : '桥接失败'
