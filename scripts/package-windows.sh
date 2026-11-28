@@ -30,7 +30,7 @@ mkdir -p packaging/out
 # onnxruntime-web path it has always used.
 #
 # Minimum Windows version for the packaged exe, verified against its normal
-# import table (R4-DELAYLOAD.md): everything left there exists in Windows 10
+# import table (docs/dev-notes/R4-DELAYLOAD.md): everything left there exists in Windows 10
 # 1803, except MSVCP140.dll/_1 — the VC++ 2015-2022 runtime, in-box on
 # Windows 11 (verified on the packaging machine) and delivered by the
 # redistributable on Windows 10 (documented; a bare Windows 10 1803 install
