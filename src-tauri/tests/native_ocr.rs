@@ -12,7 +12,8 @@
 
 #![cfg(feature = "native-ocr")]
 
-use mathscrap_lib::ocr_native::{recognize_at, status_at, NativeOcrPaths, NativePoint, NativeStroke};
+use mathscrap_lib::ocr_native::{recognize_at, NativePoint, NativeStroke};
+use mathscrap_lib::ocr_paths::{status_at, NativeOcrPaths};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
