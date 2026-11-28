@@ -1,6 +1,7 @@
 fn main() {
     stage_native_ocr();
     embed_test_manifest();
+    delay_load_graphics_stack();
     tauri_build::build();
 }
 
@@ -75,4 +76,34 @@ fn embed_test_manifest() {
     std::fs::write(&path, MANIFEST).expect("write test manifest");
     println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}", path.display());
+}
+
+/// ort's Windows static prebuilt compiles the DirectML execution provider into
+/// the binary, so mathscrap.exe imports DirectML.dll — plus d3d12.dll, dxgi.dll
+/// and dxcore.dll from the provider's graphics stack — as NORMAL imports: the
+/// loader resolves them at process start, and a machine where any of them is
+/// missing or exports different ordinals dies with STATUS_ENTRYPOINT_NOT_FOUND
+/// before main() (found by the R3 round; the package ships none of them).
+/// Inference here is CPU-only — no execution provider is ever registered
+/// (crates/comer-native/src/ort_engine.rs builds sessions with ort's default
+/// builder) — so none of those DLLs is ever called at runtime. Make the loader
+/// agree: /DELAYLOAD turns their imports into delay-load thunks resolved on
+/// first use, which the CPU path never reaches. Bin targets only, so the
+/// comer-native CLI and the test binaries keep their own linking; the mcp
+/// sidecar bin gets the flags too and is unaffected (it has no such imports).
+fn delay_load_graphics_stack() {
+    if std::env::var("CARGO_FEATURE_NATIVE_OCR").is_err() {
+        return;
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    // Spellings match the import table exactly — /DELAYLOAD matches by the
+    // name recorded there.
+    for dll in ["DirectML.dll", "d3d12.dll", "dxgi.dll", "dxcore.dll"] {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
+    }
+    // delayimp.lib supplies the delay-load helper the thunks call; found via
+    // the LIB path rustc sets up for the Windows SDK.
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
