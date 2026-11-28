@@ -7,7 +7,7 @@ import type { InkStroke } from './preprocess.ts'
 import { assetUrl } from '../../lib/asset.ts'
 import { t } from '../../i18n/locale.ts'
 import { ocrRuntime } from '../support.ts'
-import { nativeRuntimeAvailable, recognizeNative } from './native.ts'
+import { nativePreferred, noteNativeFailure, recognizeNative } from './native.ts'
 
 const ENC = assetUrl('models/comer/encoder_int8.onnx')
 const DEC = assetUrl('models/comer/decoder_int8.onnx')
@@ -22,25 +22,27 @@ let chain: Promise<unknown> = Promise.resolve()
  * Browser session. A layout gate runs first: ordinary writing never reaches CoMER.
  * Formula-like ink is fetched into the on-device model. Weights stay on this device.
  *
- * Opt-in native path (round 3): when `?ocr-native=1` (or the localStorage
- * override) is set AND the shell is Tauri, recognition runs through the Rust
- * backend; any native failure falls back to this onnxruntime-web path.
+ * Native path: inside a Tauri shell that ships the Rust pipeline (Windows desktop)
+ * recognition runs there first; a missing runtime library, missing models or one
+ * failed run silently falls back to this onnxruntime-web path — the same result
+ * the user always saw, on the same request.
  */
 export function recognizeMath(strokes: Stroke[]): Promise<OcrCandidate[]> {
   const ink = toInk(strokes)
   if (!ink.length || classifyInk(ink) === 'text') return Promise.resolve([])
   const run = () => load().then((ready) => recognizeStrokes(ink, ready.encoder, ready.decoder, ready.vocab, 2))
-  if (nativeRuntimeAvailable()) {
-    const native = chain
-      .then(() => recognizeNative(strokes))
-      .catch(() => run())
-    chain = native.then(
-      () => undefined,
-      () => undefined,
-    )
-    return native
-  }
-  const job = chain.then(run)
+  const job = chain.then(async () => {
+    if (await nativePreferred()) {
+      try {
+        return await recognizeNative(strokes)
+      } catch {
+        // half-installed shell or a failed run: keep the sheet reading, quietly
+        noteNativeFailure()
+        return run()
+      }
+    }
+    return run()
+  })
   chain = job.then(
     () => undefined,
     () => undefined,
