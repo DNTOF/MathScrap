@@ -22,5 +22,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "mcp/**/*.ts", "scripts/ai-mcp-smoke.ts", "scripts/ocr-smoke.ts", "scripts/gate-parity.ts"]
+  "include": ["vite.config.ts", "mcp/**/*.ts", "scripts/ai-mcp-smoke.ts", "scripts/ocr-smoke.ts", "scripts/gate-parity.ts", "scripts/parity-extended.ts"]
 }
