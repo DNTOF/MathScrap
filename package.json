@@ -12,6 +12,7 @@
     "test:i18n": "tsx scripts/i18n-smoke.ts",
     "test:ocr-resources": "node scripts/check-ocr-resources.mjs",
     "test:parity-extended": "tsx scripts/parity-extended.ts",
+    "parity-extended:regen": "tsx crates/comer-native/diagnostics/baseline-extended.ts",
     "pack:web": "tsc -b && vite build && node scripts/verify-packaged-dist.mjs",
     "pack:desktop": "tauri build",
     "pack:windows": "bash scripts/package-windows.sh",
