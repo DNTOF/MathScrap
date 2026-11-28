@@ -102,15 +102,36 @@ noise hallucinations: none
 int8 双 runtime 数值漂移）都不在 Rust 侧。text 面未达 95% 的 3 条里，2 条是 0.42 提升线附近的
 阈值骑跨（产品层面的迟滞/双端阈值约定可对齐，属后续决策），1 条跟随 latex 的数值发散。
 
-## 四、修复后（待最终整合时填写）
+## 四、修复后（wip/r3-crossplatform 的 decode.ts:93 修复整合后，最终 HEAD 实测）
 
-> 步骤：整合含 decode.ts:93 修复的分支后，按文末"重跑入口"重新生成基线并对照，
-> 把本节替换为实测数字。预期：prose-para（latex）翻绿 → structured latex ≈ 54/55 = 98.2%；
-> text 面不受 decode.ts:93 影响（engine.ts 按置信度重排），预期仍为 52/55 = 94.5%，
-> sigma-hook 两条阈值骑跨与 stack-y2-yx 数值发散是否达标见遗留问题 2/3。
-> `fixtures-extended.json` 在此节填写之前应视为过渡版本。
+用修复后的 decode.ts 经 `npm run test:parity-extended` 重新生成基线并对照（2026-11-29 本机）：
 
-- [ ] 待填：structured latex / text、近平手桶清单、噪声幻觉数、exit code
+```
+fixtures: 65 (structured 55, noise 6, skip 4)
+skip sets match baseline: yes；两侧对 4 个 skip 样本都无输出
+confΔ mean 9.58e-3, max 1.04e-1（轮-1 包络 4.17e-2）；maxTensorDiff 0.00e0
+noise latex top-1: exact 3, near-tie 3, mismatch 0
+noise text top-1:  exact 5, near-tie 1, mismatch 0
+structured latex top-1: exact 54, near-tie 1, mismatch 0 → 54/55 = 98.2%  → PASS
+structured text top-1:  exact 52, near-tie 0, mismatch 3 → 52/55 = 94.5%  → FAIL
+noise hallucinations: none
+```
+
+与修复前相比：**prose-para（latex）翻绿**，decode.ts:93 排序修复如预期让 baseline 的最终
+beam 顺序与 Rust 一致；confΔ 均值 1.09e-2 → 9.58e-3。`fixtures-extended.json` 已由修复后
+基线重新生成并提交，不再是过渡版本。
+
+仍未达 95% 的是 structured text（52/55 = 94.5%），3 条不一致全部是运行时数值效应、
+无一来自排序或移植逻辑，按 R5 语义不计通过、不放宽门槛：
+
+1. sigma-hook-w3：model 0.396（Rust）vs 0.423（基线）骑跨 AGREE_AT=0.42 提升线——
+   int8 双 runtime 数值差跨过决策阈值，双方逻辑各自正确。
+2. sigma-hook-w5：Rust beam-2 是 `o`（基线是 `0`，同形 token 近平手），`o` 被裸字母规则
+   丢弃 → Rust 无输出，基线有 `"0"`。
+3. stack-y2-yx：上下双式布局 ~10 步 beam 搜索中数值漂移被放大，Rust 的 top-1 不在基线
+   beam-2 里，基线 text 只有一个候选（非近平手）。
+
+达到 100% 需要双端阈值约定（迟滞/统一容忍带），属产品口径决策（遗留问题 2）；本轮不放宽。
 
 ## 五、相关测试复跑（R5 判定修订后，全部通过）
 
