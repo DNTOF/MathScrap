@@ -16,6 +16,7 @@ pub struct OrtSession {
 
 impl OrtSession {
     pub fn load(path: &Path) -> Result<OrtSession, Box<dyn Error>> {
+        crate::dml_probe::note_execution_provider();
         let inner = ort::session::Session::builder()?
             .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)?
             .commit_from_file(path)?;
@@ -24,6 +25,7 @@ impl OrtSession {
 
     /// Build a session from embedded model bytes (Tauri shell).
     pub fn from_memory(bytes: &[u8]) -> Result<OrtSession, Box<dyn Error>> {
+        crate::dml_probe::note_execution_provider();
         let inner = ort::session::Session::builder()?
             .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)?
             .commit_from_memory(bytes)?;
