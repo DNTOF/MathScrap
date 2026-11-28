@@ -130,7 +130,10 @@ function checkArchive(archive, seven, kind) {
     bad(`${kind}: unexpected file under models/comer/: ${unexpected}`)
   }
   for (const entry of entries) {
-    if (/^onnxruntime/i.test(entry.path.split('/').pop())) bad(`${kind}: onnxruntime runtime DLL found in the package: ${entry.path}`)
+    const name = entry.path.split('/').pop()
+    if (/^onnxruntime/i.test(name) || /^directml\.dll$/i.test(name)) {
+      bad(`${kind}: runtime DLL ships in the package against the static-link + delay-load policy (R4): ${entry.path}`)
+    }
   }
   const dlls = entries.filter((entry) => entry.path.toLowerCase().endsWith('.dll') && !entry.path.startsWith('$PLUGINSDIR/'))
   const installerPlugins = entries.filter((entry) => entry.path.startsWith('$PLUGINSDIR/') && entry.path.toLowerCase().endsWith('.dll'))
