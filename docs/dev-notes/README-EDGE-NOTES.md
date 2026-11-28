@@ -41,7 +41,40 @@
 - **未重新打包**：本轮改动不触及打包配置（package-windows.sh、tauri.*.conf.json、build.rs 均未动），
   NSIS/zip 沿用轮 6 产物与记录。
 
-## 测试汇总（最终 HEAD，2026-11-29 本机，全部实跑）
+
+## 第八轮追加（同分支，2026-11-29）
+
+### 改了什么
+
+1. **路径引用收尾**（3d1284d）：package-windows.sh 注释指向 docs/dev-notes/R4-DELAYLOAD.md；
+   全仓扫描确认无其它跨目录过期引用（docs/dev-notes 内部的同目录散文互引保持裸名）。
+2. **App 级 OCR 入口测试**（654cc6c）：新增 `src/ocr/recognizer.test.ts`（node:test，无新框架/依赖），
+   覆盖 App.tsx 两个入口共享的管线 `clusterStrokes → mockRecognizer.recognize → OCR_ACCEPT`：
+   原生健康时只走 ocr_native_recognize（不触 WASM）；探测不可用时回退 WASM/JS 且按"未识别"返回；
+   原生报错首次回退、后续入口留在回退路径。只 mock 后端，运行时零改动。
+3. **scripts 错误上下文**（eb6bf9a）：ci-scope.mjs 的 git merge-base / git diff 失败消息带上 git 自己的
+   stderr；顺带修了一个被它暴露的 **Windows 真 bug**（b553991）：ci-version-check.mjs 把文件系统路径
+   直接当 URL base，Windows 上必炸（CI 在 Linux 故未发现）；改用 pathToFileURL，file: URL 输入仍兼容。
+   提交顺序说明：eb6bf9a 先提交、随后验证时发现既有失败，b553991 修复后 ci-scope-smoke 通过。
+4. **MCP 校验文案**（9619d62）：mcp/bridge.ts 两个既有拒绝点（缺工具名、未知路径）补上期望的请求形状
+   与实际路径；状态码与判定条件不变，smoke:ai 通过。
+5. **类型覆盖收紧**（6b39e08）：scripts/parity-extended.ts 纳入 tsconfig.node.json（此前只被 tsx 运行、
+   tsc -b 看不见它）；已验证 tsc 通过。
+
+### 跳过了什么及原因
+
+- **e2e 脚本（e2e-plots/e2e-sheet/e2e-ink）的 `window as any` 收紧**：tsconfig.node 无 DOM lib，
+  且这三个文件不在任何 tsc 工程里，改完无法在本会话验证（需 dev server + 浏览器）；按
+  「拿不准一律跳过」不动。
+- **ocr-live.ts / ocr-real-smoke.ts 纳入 tsc**：两者的 ort 会话包装（wrap）与 StrokePoint 字段存在
+  既有类型不匹配，安全修复需要重新设计那两个包装器的类型，超出小而安全范围；跳过。
+- **plot-cases.ts / smoke.ts / pack-smoke.ts / i18n-smoke.ts / ink-geom-smoke.ts / browser-path.ts /
+  ort-compat-node.ts 纳入 tsc**：plot-cases 牵入 src/board/**（无扩展名相对导入 + `@/` 别名），
+  与 tsconfig.node 的 nodenext 解析不兼容；改 src/** 的导入风格波及面大，不在本轮。
+- **Rust 依赖无用项清理**：需要 cargo-udeps/nightly，同第七轮结论，跳过。
+- **docs/dev-notes 内报告互引未加路径前缀**：同目录裸名仍成立，加前缀纯属噪音。
+
+## 测试汇总（第七轮 HEAD，2026-11-29 本机，全部实跑）
 
 | 测试 | 退出码 |
 | --- | --- |
