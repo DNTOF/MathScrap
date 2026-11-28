@@ -31,6 +31,16 @@ comer-native = { path = "../crates/comer-native", default-features = false, opti
 [features]
 native-ocr = ["dep:comer-native", "comer-native/ort"]
 
+# Tauri's mock runtime for tests: drives the real NativeOcrPaths::resolve
+# against an extracted package layout without a window (tests/packaged_layout.rs).
+# dev-dependencies only — the packaged binary builds without the test feature.
+[dev-dependencies]
+tauri = { version = "=2.12.4", features = ["test"] }
+
+[[test]]
+name = "packaged_layout"
+harness = false
+
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 

@@ -67,8 +67,9 @@ pub struct NativeOcrPaths {
 impl NativeOcrPaths {
     /// Bundle resources first (installed app), then the directory holding the
     /// executable — `tauri dev` and plain cargo runs get the same files staged
-    /// there by the build script.
-    pub fn resolve(app: &tauri::AppHandle) -> Result<NativeOcrPaths, String> {
+    /// there by the build script. Generic over the runtime so the packaged-
+    /// layout probe can drive it with tauri's mock runtime.
+    pub fn resolve<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<NativeOcrPaths, String> {
         let dirs: Vec<PathBuf> = [app.path().resource_dir().ok(), current_exe_dir()].into_iter().flatten().collect();
         let models_dir = find_dir(&dirs, MODEL_DIR).ok_or_else(|| format!("{MODEL_DIR} not found in the bundle"))?;
         Ok(NativeOcrPaths { models_dir })
