@@ -5,6 +5,33 @@ classifyInk 族）移植到 Rust 并接线，使「原生路径上模型之前�
 遵守本会话边界：未改 `src-tauri/src/ocr_native.rs`、`crates/comer-native/src/ort_engine.rs`、
 `build.rs`、`.github/workflows/*.yml`、`crates/comer-native/fixtures|diagnostics`。
 
+## 追加：decode.ts beam 最终排序比较器 bug（提交 ccf0b69）
+
+扩展 parity 在 JS 基线里发现的真 bug，本会话修复：
+
+- **bug**：`src/ocr/comer/decode.ts` 原 93 行，beam 最终排序比较器写成
+  `b.logProb / Math.max(1, a.ids.length) - a.logProb / Math.max(1, a.ids.length)`——两处分母都是
+  `a.ids.length`，比较器退化为 raw logProb 降序（且是不一致比较器：cmp(a,b) ≠ −cmp(b,a)），不同长度
+  候选之间的最终 top-1 排序会错。同文件 88 行 pool.sort 的写法（各自长度）是对的。
+- **修复后 JS↔Rust 语义对照**（逐条核对 `crates/comer-native/src/decode.rs` 尾部，完全一致）：
+  1. finished 候选优先：两侧都是 `done 非空 ? done : beams`；
+  2. 长度归一化分母用各自长度：`logProb / max(1, ids.length)` 逐候选；
+  3. 并列稳定性：JS `Array.prototype.sort` 自 ES2019 起稳定（WebView2/现代内核均满足），Rust
+     `sort_by` 稳定——并列时保持输入顺序；
+  4. `slice(0, width)` 截断 + 去掉 sos（JS `ids.slice(1)`，Rust `ids.remove(0)`）。
+- **测试**：排序逻辑抽成导出的纯函数 `rankFinalBeams`（beamSearch 尾部调用，运行时行为就是这一处
+  修复），`src/ocr/comer/decode.test.ts`（新建）5 个单测直接构造 beams：长度不同的 LONG/SHORT 对
+  （raw 排名与归一化排名相反，raw 排序会返回反序）、finished 优先、无 finished 回退、width 截断与
+  sos 剥离、并列稳定性；另有 1 个假 session 的 greedy 端到端测试。**未重新生成 fixtures-extended.json**
+  （该文件由 wip/r3-integration 会话管理，整合时在合并本修复后统一重新生成）。
+- **对 parity 的影响**：13-fixture 集合从未触发此 bug——Rust（一直正确）与其 13/13 对齐；本机
+  `ocr-real-smoke` 的 7 个合成样本 top-1 在修复后逐字不变（已实测）。偏差只会出现在「候选长度不同且
+  raw 与归一化排名相反」的输入上，扩展 parity 语料正是这类输入的来源；合并本修复后重新生成
+  fixtures-extended 应使 JS 基线与 Rust 一致。
+- 测试结果：tsc ✓、lint 0/0（149 files）、decode.test.ts **6/6**、native.test.ts 19/19、ink 58/58、
+  ocr-real-smoke exit 0、comer-native 20/20、src-tauri 带 feature 8+4+1、smoke:ocr / test:pack /
+  test:ocr-resources / test:gate-parity 全过（均为修复后复跑）。
+
 ## 移植对照表（gate.ts → crates/comer-native/src/gate.rs）
 
 | TS（src/ocr/gate.ts） | Rust（gate.rs） | 说明 |
