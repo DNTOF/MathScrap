@@ -1,0 +1,52 @@
+# Native OCR desktop matrix: macOS and Linux dry runs for the Rust pipeline
+# that Windows already ships by default (`native-ocr`). Manually triggered only,
+# so nothing in the usual CI flow changes until someone runs it by hand.
+#
+# What it proves once green (untested claims today — this workflow was written
+# on Windows and has never been executed): ort's `download-binaries` prebuilts
+# compile and pass the 13-fixture parity on ubuntu-latest (x86_64 linux-gnu) and
+# macos-latest (aarch64 apple-darwin), and the src-tauri shell builds and runs
+# its native-ocr integration tests on both. It does not package anything; that
+# needs the platform-specific bundle decisions described in R3-CROSSPLATFORM.md.
+#
+# Note: this repository has no root Cargo.toml — every crate is its own
+# workspace — so every cargo command uses an explicit --manifest-path.
+name: native-ocr desktop matrix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-ocr-desktop:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.90.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/comer-native
+            src-tauri
+      - name: Linux prerequisites for the Tauri 2 shell (webkit2gtk-4.1 stack)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: cargo test (comer-native, default features)
+        run: cargo test --manifest-path crates/comer-native/Cargo.toml
+      - name: Frontend dist (src-tauri codegen may want it even in dev mode)
+        run: |
+          npm ci
+          npm run build
+      - name: cargo test (src-tauri, --features native-ocr; pulls the ort prebuilt, runs the 13-fixture parity)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --features native-ocr
+      - name: ORT parity CLI over the 13 fixtures
+        run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json

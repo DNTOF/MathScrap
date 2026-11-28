@@ -5,9 +5,18 @@
 // once instead of twice. The frontend reads them back through the
 // `ocr_native_model_bytes` command when its fetch misses (src/ocr/comer/web.ts).
 //
-// Only the three files the native pipeline resolves are removed; the compat
-// decoder and the license texts stay for the web fallback. Without the switch
-// this is a no-op, so a plain `tauri build` keeps a self-contained web bundle.
+// The three files the native pipeline resolves are stripped, and so is the
+// non-SIMD compat decoder: WebView2 always passes the SIMD probe, so the compat
+// runtime loads on Windows only when someone forces `?ocr-compat=1` (or the
+// localStorage override) AND keeps native off — a testing combination, not a
+// user path. There the load fails cleanly through the backend whitelist
+// ("unknown model file ..."), the recognizer reports no reading, nothing
+// crashes. Real compat users are pre-16.4 WebKit on iOS/Android/web, whose
+// packages are never stripped. The license texts stay: the weights that remain
+// in the package must keep carrying them.
+//
+// Without the switch this is a no-op, so a plain `tauri build` keeps a
+// self-contained web bundle.
 import { existsSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 
@@ -17,7 +26,7 @@ if (process.env.MATHSCRAP_STRIP_DIST_MODELS !== '1') {
 }
 
 const dir = path.join(process.cwd(), 'dist', 'models', 'comer')
-const files = ['encoder_int8.onnx', 'decoder_int8.onnx', 'vocab.json']
+const files = ['encoder_int8.onnx', 'decoder_int8.onnx', 'vocab.json', 'decoder_int8_compat.onnx']
 let removed = 0
 for (const name of files) {
   const file = path.join(dir, name)

@@ -5,6 +5,7 @@ import { afterEach, test } from 'node:test'
 import {
   _nativeOverride,
   _resetNativeRuntimeForTests,
+  nativeClassify,
   nativeModelBytes,
   nativePreferred,
   noteNativeFailure,
@@ -13,6 +14,8 @@ import {
   OCR_NATIVE_STORAGE_KEY,
 } from './native.ts'
 import { loadModelBytes, recognizeMath } from './web.ts'
+import { mockRecognizer } from '../recognizer.ts'
+import { OCR_COMPAT_STORAGE_KEY } from '../support.ts'
 import type { Stroke } from '../../board/types.ts'
 
 const w = globalThis as Record<string, unknown>
@@ -114,6 +117,7 @@ test('native failure falls back to the web runtime and stays there', async () =>
   let recognizeCalls = 0
   setTauri(async (cmd) => {
     if (cmd === 'ocr_native_available') return { available: true }
+    if (cmd === 'ocr_classify_ink') return { role: 'formula', cues: ['equals'] }
     if (cmd === 'ocr_native_model_bytes') throw new Error('models/comer/encoder_int8.onnx: missing')
     recognizeCalls += 1
     throw new Error('native boom')
@@ -204,4 +208,92 @@ test('web fallback model bytes: a backend failure names the missing path', async
     loadModelBytes('http://bundle.invalid/models/comer/encoder_int8.onnx', 'encoder_int8.onnx'),
     /models\/comer\/encoder_int8\.onnx: not found in the bundle/,
   )
+})
+
+// The mock invoke answers only the native commands: if the dispatcher ever
+// drifted onto the WASM runtime, loadSessions would hit `ocr_native_model_bytes`
+// (or an unstubbed fetch) and the test would fail instead of quietly passing.
+function healthyNativeShell(): string[] {
+  const cmds: string[] = []
+  setTauri(async (cmd) => {
+    cmds.push(cmd)
+    if (cmd === 'ocr_native_available') return { available: true }
+    if (cmd === 'ocr_classify_ink') return { role: 'formula', cues: ['equals'] }
+    if (cmd === 'ocr_native_recognize') return [{ text: 'y = 2', confidence: 0.97, latex: 'y = 2' }]
+    throw new Error(`unexpected command ${cmd}`)
+  })
+  return cmds
+}
+
+test('recognizeMath on a healthy shell runs the native command, never the WASM runtime', async () => {
+  setBrowser('', null)
+  const cmds = healthyNativeShell()
+  const out = await recognizeMath(formulaInk)
+  assert.deepEqual(out, [{ text: 'y = 2', confidence: 0.97, latex: 'y = 2' }])
+  assert.deepEqual(cmds, ['ocr_native_available', 'ocr_classify_ink', 'ocr_native_recognize'])
+})
+
+test('a forced compat runtime (ocr-compat override) does not bypass the native dispatcher', async () => {
+  setBrowser('', null)
+  w.localStorage = { getItem: (k: string) => (k === OCR_COMPAT_STORAGE_KEY ? '1' : null) }
+  const cmds = healthyNativeShell()
+  const out = await recognizeMath(formulaInk)
+  assert.equal(out[0]?.text, 'y = 2')
+  assert.ok(cmds.includes('ocr_native_recognize'), 'native ran even though the WASM runtime is compat')
+})
+
+test('the sheet recognizer facade routes healthy-shell ink to the native command', async () => {
+  // the only Recognizer the app hands ink to (manual recognize and the auto pass)
+  setBrowser('', null)
+  const cmds = healthyNativeShell()
+  const out = await mockRecognizer.recognize(formulaInk)
+  assert.equal(out[0]?.text, 'y = 2')
+  assert.equal(out[0]?.confidence, 0.97)
+  assert.ok(cmds.includes('ocr_native_recognize'), 'the facade reached the native command')
+})
+
+test('the native gate can reject ink without any model call', async () => {
+  setBrowser('', null)
+  const cmds: string[] = []
+  setTauri(async (cmd) => {
+    cmds.push(cmd)
+    if (cmd === 'ocr_native_available') return { available: true }
+    if (cmd === 'ocr_classify_ink') return { role: 'text', cues: [] }
+    throw new Error(`unexpected command ${cmd}`)
+  })
+  assert.deepEqual(await recognizeMath(formulaInk), [])
+  assert.deepEqual(cmds, ['ocr_native_available', 'ocr_classify_ink'], 'recognize never ran for rejected ink')
+})
+
+test('a failed native gate falls back to the TS gate; recognition still goes native', async () => {
+  setBrowser('', null)
+  const cmds: string[] = []
+  setTauri(async (cmd) => {
+    cmds.push(cmd)
+    if (cmd === 'ocr_native_available') return { available: true }
+    if (cmd === 'ocr_classify_ink') throw new Error('gate boom')
+    if (cmd === 'ocr_native_recognize') return [{ text: 'y = 2', confidence: 0.97, latex: 'y = 2' }]
+    throw new Error(`unexpected command ${cmd}`)
+  })
+  // the TS gate classifies formulaInk as formula, so recognition proceeds
+  const out = await recognizeMath(formulaInk)
+  assert.equal(out[0]?.text, 'y = 2')
+  // the session stops asking the broken gate: the second request skips it
+  await recognizeMath(formulaInk)
+  const gateCalls = cmds.filter((c) => c === 'ocr_classify_ink').length
+  assert.equal(gateCalls, 1, 'the gate command is asked once, then the TS gate takes over')
+  assert.ok(cmds.includes('ocr_native_recognize'), 'recognition was not poisoned by the gate failure')
+})
+
+test('non-Tauri environments never invoke the gate command', async () => {
+  setBrowser('?ocr-native=1', null)
+  setTauri(undefined)
+  await assert.rejects(nativeClassify([]), /not running inside Tauri/)
+  // prose-like ink is rejected by the TS gate with no backend involved at all
+  const prose: Stroke[] = [
+    { id: 'a', pts: [0, 0, 0.5, 6, 20, 0.5], color: '#000', width: 3, style: 'ink', createdAt: 0 },
+    { id: 'b', pts: [30, 2, 0.5, 36, 22, 0.5], color: '#000', width: 3, style: 'ink', createdAt: 1 },
+    { id: 'c', pts: [60, 0, 0.5, 66, 20, 0.5], color: '#000', width: 3, style: 'ink', createdAt: 2 },
+  ]
+  assert.deepEqual(await recognizeMath(prose), [])
 })

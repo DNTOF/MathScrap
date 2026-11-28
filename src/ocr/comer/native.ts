@@ -10,6 +10,7 @@
  * `1` forces a native attempt; with no override the backend is probed once.
  */
 import type { Stroke } from '../../board/types.ts'
+import type { InkStroke } from './preprocess.ts'
 import type { OcrCandidate } from './engine.ts'
 import { toInk } from './web.ts'
 
@@ -114,9 +115,38 @@ export function noteNativeFailure(): void {
   }
 }
 
+export interface NativeGateResult {
+  role: 'formula' | 'text'
+  cues: string[]
+}
+
+let gateBroken = false // the gate command failed once: the TS gate answers this session
+
+/**
+ * The classifyInk gate through the Rust backend (`ocr_classify_ink`) — the same
+ * decision the TS gate makes, computed before any model loads. Throws when
+ * there is no shell, the command is missing, or the call failed once already;
+ * every caller falls back to the TS gate, so none of these paths are visible
+ * to the user. Recognition keeps working even when the gate command does not.
+ */
+export async function nativeClassify(ink: InkStroke[]): Promise<NativeGateResult> {
+  const invoke = tauriInvoke()
+  if (!invoke) throw new Error('native OCR: not running inside Tauri')
+  if (gateBroken) throw new Error('native gate: failed earlier this session')
+  try {
+    const out = (await invoke('ocr_classify_ink', { strokes: ink })) as { role?: string; cues?: string[] }
+    if (out?.role !== 'formula' && out?.role !== 'text') throw new Error('native gate: unexpected answer')
+    return { role: out.role, cues: out.cues ?? [] }
+  } catch (err) {
+    gateBroken = true
+    throw err
+  }
+}
+
 // test hooks: pure override check, and a reset for the session caches
 export { nativeOverride as _nativeOverride }
 export function _resetNativeRuntimeForTests(): void {
   probed = null
   failed = false
+  gateBroken = false
 }

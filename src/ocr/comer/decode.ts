@@ -89,8 +89,19 @@ async function beamSearch(decoder: ComerSession, features: ComerTensor, encMask:
     beams = pool.slice(0, width)
     if (beams.every((b) => b.finished)) break
   }
+  return rankFinalBeams(beams, width)
+}
+
+/**
+ * Final beam ranking, shared with the tests: finished candidates win when any
+ * exist, otherwise the raw beams; descending by logProb normalized by each
+ * candidate's OWN length (this used to divide both sides by a.ids.length,
+ * which collapsed the sort to raw logProb order and mis-ordered candidates of
+ * different lengths). Exported for tests, not part of the runtime surface.
+ */
+export function rankFinalBeams(beams: { ids: number[]; logProb: number; finished: boolean }[], width: number): DecodeHit[] {
   const done = beams.filter((b) => b.finished)
-  const ranked = (done.length ? done : beams).sort((a, b) => b.logProb / Math.max(1, a.ids.length) - a.logProb / Math.max(1, a.ids.length))
+  const ranked = (done.length ? done : beams).sort((a, b) => b.logProb / Math.max(1, b.ids.length) - a.logProb / Math.max(1, a.ids.length))
   return ranked.slice(0, width).map((b) => ({ ids: b.ids.slice(1), logProb: b.logProb }))
 }
 
