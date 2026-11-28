@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unsigned Windows NSIS installer and MathScrap.exe, built on Windows.
+# Unsigned Windows NSIS installer and portable MathScrap, built on Windows.
 # Optional Authenticode inputs (never printed): WINDOWS_CERTIFICATE, WINDOWS_CERTIFICATE_PASSWORD.
 # When those are imported into the runner certificate store, also set WINDOWS_CERTIFICATE_THUMBPRINT.
 set -euo pipefail
@@ -20,7 +20,12 @@ esac
 
 version="$(node -p "require('./package.json').version")"
 mkdir -p packaging/out
-args=(build --bundles nsis --ci)
+# The native CoMER pipeline rides along by default: the Rust backend runs the
+# models directly, with the model files as bundle resources (see
+# tauri.windows.conf.json). ONNX Runtime itself is statically linked by ort's
+# Windows prebuilt, so there is no runtime library to carry. Without a usable
+# install the app falls back to the onnxruntime-web path it has always used.
+args=(build --bundles nsis --ci --features native-ocr)
 if [[ -n "${WINDOWS_CERTIFICATE_THUMBPRINT:-}" ]]; then
   args+=(--config "{\"bundle\":{\"windows\":{\"certificateThumbprint\":\"${WINDOWS_CERTIFICATE_THUMBPRINT}\",\"digestAlgorithm\":\"sha256\",\"timestampUrl\":\"http://timestamp.digicert.com\"}}}")
   label="signed"
@@ -31,18 +36,28 @@ fi
 
 npx tauri "${args[@]}"
 
+release=src-tauri/target/release
 copied=0
 shopt -s nullglob
-for file in src-tauri/target/release/bundle/nsis/*-setup.exe src-tauri/target/release/mathscrap.exe; do
+for file in "$release"/bundle/nsis/*-setup.exe "$release"/mathscrap.exe; do
   [[ -f "$file" ]] || continue
   base="$(basename "$file")"
   if [[ "$base" == *-setup.exe ]]; then
     dest="packaging/out/MathScrap-${version}-windows-x64-${label}-setup.exe"
+    cp "$file" "$dest"
   else
-    dest="packaging/out/MathScrap-${version}-windows-x64-${label}.exe"
+    # Portable build: the model files live beside the executable, the same
+    # layout the installer produces.
+    dest="packaging/out/MathScrap-${version}-windows-x64-${label}.zip"
+    stage="packaging/out/.portable-$version"
+    rm -rf "$stage"
+    mkdir -p "$stage/models/comer"
+    cp "$file" "$stage/mathscrap.exe"
+    cp public/models/comer/encoder_int8.onnx public/models/comer/decoder_int8.onnx public/models/comer/vocab.json "$stage/models/comer/"
+    powershell.exe -NoProfile -Command "Compress-Archive -Force -Path '$(cygpath -w "$stage")\*' -DestinationPath '$(cygpath -w "$dest")'" > /dev/null
+    rm -rf "$stage"
   fi
-  cp "$file" "$dest"
-  echo "artifact $dest"
+  echo "artifact $dest ($(du -h "$dest" | cut -f1))"
   copied=1
 done
 if [[ "$copied" -ne 1 ]]; then

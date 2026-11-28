@@ -161,7 +161,7 @@ The shell is Tauri 2. It puts `dist/` in the system WebView. After install it do
 | 命令 Command | 在哪里跑 / Where it runs | 得到什么 / What you get |
 | --- | --- | --- |
 | `npm run pack:web` | 有 Node 即可。 / Any machine with Node. | `dist/`。这是页面，不是安装包。 / `dist/`. This is the page, not an installer. |
-| `npm run pack:windows` | Windows 10 1803+ 或 Windows 11，已有 WebView2、VS C++ 生成工具、Rust 1.90、Node。 / That Windows setup. | `packaging/out/` 里的 NSIS 安装程序和 `MathScrap.exe`。默认不签名。 / An NSIS installer and `MathScrap.exe` in `packaging/out/`. Unsigned by default. |
+| `npm run pack:windows` | Windows 10 1803+ 或 Windows 11，已有 WebView2、VS C++ 生成工具、Rust 1.90、Node。 / That Windows setup. | `packaging/out/` 里的 NSIS 安装程序和便携版 zip（`mathscrap.exe` 加 `models/comer/` 模型文件）。默认不签名。 / An NSIS installer and a portable zip (`mathscrap.exe` plus the `models/comer/` files) in `packaging/out/`. Unsigned by default. |
 | `npm run pack:android` | JDK 17、Android SDK、NDK、Rust 的 Android 目标。 / JDK 17, Android SDK, NDK, and the Rust Android targets. | debug 签名的 APK，可以侧载。不是 Play 商店包。 / A debug-signed APK that can be sideloaded. Not a Play Store package. |
 | `npm run pack:ios` | 只有 macOS 加完整 Xcode。其它系统会直接退出。 / macOS with full Xcode only. Other systems exit immediately. | 模拟器是 `.app`。没有描述文件和证书时不会做出可安装的 IPA。 / The simulator product is an `.app`. Without a profile and certificate it does not produce an installable IPA. |
 
