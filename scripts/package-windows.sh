@@ -14,6 +14,7 @@ case "$os" in
     echo "CI job: package.yml / windows, runner windows-latest."
     echo "The installer is unsigned unless a manual run imports WINDOWS_CERTIFICATE."
     echo "WebView2 must already be on the machine (Windows 11, and Windows 10 from version 1803). This package does not download it."
+    echo "Minimum Windows version is that WebView2 floor: the native-ocr build delay-loads the DirectML graphics stack (build.rs /DELAYLOAD) and the CPU inference path never loads it."
     exit 3
     ;;
 esac
