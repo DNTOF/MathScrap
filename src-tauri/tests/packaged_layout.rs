@@ -29,7 +29,8 @@ fn main() {
 
 #[cfg(feature = "native-ocr")]
 mod probe {
-    use mathscrap_lib::ocr_native::{model_bytes_at, recognize_at, status_at, NativeOcrPaths, NativePoint, NativeStroke};
+    use mathscrap_lib::ocr_native::{model_bytes_at, recognize_at, NativePoint, NativeStroke};
+    use mathscrap_lib::ocr_paths::{status_at, NativeOcrPaths};
     use serde::Deserialize;
     use std::path::{Path, PathBuf};
     use std::process::Command;
