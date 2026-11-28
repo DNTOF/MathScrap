@@ -1,6 +1,9 @@
-//! Round-4 integration test: drive the real `ocr_native_recognize` Tauri
-//! command implementation over the 13 parity fixtures, and report first-call
-//! latency (model load included), steady-state latency, and process peak memory.
+//! Integration test: drive the real `recognize_at` core of the
+//! `ocr_native_recognize` Tauri command over the 13 parity fixtures, and report
+//! first-call latency (model load included), steady-state latency, and process
+//! peak memory. The model files come from the repo (`public/models/comer`, the
+//! same bytes the bundle ships); ONNX Runtime is statically linked, so there is
+//! no runtime library to locate.
 //!
 //! Run: cargo test --manifest-path src-tauri/Cargo.toml --features native-ocr --test native_ocr -- --nocapture
 //!
@@ -9,8 +12,9 @@
 
 #![cfg(feature = "native-ocr")]
 
-use mathscrap_lib::ocr_native::{NativePoint, NativeStroke, ocr_native_recognize};
+use mathscrap_lib::ocr_native::{recognize_at, status_at, NativeOcrPaths, NativePoint, NativeStroke};
 use serde::Deserialize;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize)]
@@ -59,6 +63,14 @@ fn to_native(strokes: &[StrokeJson]) -> Vec<NativeStroke> {
         .collect()
 }
 
+/// The repo's model directory — the same files tauri.windows.conf.json ships as
+/// bundle resources.
+fn paths() -> Result<NativeOcrPaths, String> {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let models = manifest.parent().expect("manifest has a parent").join("public/models/comer");
+    Ok(NativeOcrPaths { models_dir: models })
+}
+
 #[cfg(windows)]
 fn peak_working_set_mb() -> f64 {
     use windows_sys::Win32::Foundation::HANDLE;
@@ -82,6 +94,17 @@ fn peak_working_set_mb() -> f64 {
 }
 
 #[test]
+fn status_reports_a_usable_install() {
+    let ok = status_at(paths());
+    assert!(ok.available, "expected available, reason {:?}", ok.reason);
+    assert!(ok.reason.is_none());
+
+    let broken = status_at(Ok(NativeOcrPaths { models_dir: PathBuf::from("definitely/missing") }));
+    assert!(!broken.available);
+    assert!(broken.reason.is_some());
+}
+
+#[test]
 fn all_fixtures_match_the_web_baseline() {
     let manifest = env!("CARGO_MANIFEST_DIR");
     let fixtures_path = format!("{manifest}/../crates/comer-native/fixtures/fixtures.json");
@@ -97,7 +120,7 @@ fn all_fixtures_match_the_web_baseline() {
         let strokes = to_native(&fixture.strokes);
         let expected = fixture.text.first().map(|t| t.text.clone()).unwrap_or_default();
         let t0 = Instant::now();
-        let out = ocr_native_recognize(strokes).expect("command succeeds");
+        let out = recognize_at(paths(), strokes).expect("command succeeds");
         let elapsed = t0.elapsed();
         if first_call.is_none() {
             first_call = Some(elapsed); // includes one-time model load + ORT init
@@ -121,7 +144,7 @@ fn all_fixtures_match_the_web_baseline() {
     for fixture in &file.fixtures {
         let strokes = to_native(&fixture.strokes);
         let t0 = Instant::now();
-        let _ = ocr_native_recognize(strokes).expect("warm call succeeds");
+        let _ = recognize_at(paths(), strokes).expect("warm call succeeds");
         warm.push(t0.elapsed());
     }
 

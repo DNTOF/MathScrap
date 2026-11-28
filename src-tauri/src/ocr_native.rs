@@ -1,19 +1,24 @@
-//! Opt-in native OCR command for the Tauri shell.
+//! Native OCR command for the Tauri shell.
 //!
-//! Compiled only with the `native-ocr` cargo feature (default off). At runtime
-//! the frontend additionally gates on `?ocr-native=1` / localStorage
-//! `mathscrap.ocr-native` and falls back to onnxruntime-web on any failure —
-//! this module only ever serves a request that already opted in.
+//! Compiled only with the `native-ocr` cargo feature (Windows packaging turns
+//! it on). ONNX Runtime is statically linked by ort's Windows prebuilt — there
+//! is no runtime library to ship or go missing. The INT8 models are bundle
+//! resources resolved by path at first use, and anything missing means
+//! `ocr_native_available` answers false and the frontend quietly stays on
+//! onnxruntime-web; the command never brings the app down.
 
 use comer_native::engine::{recognize_strokes, OcrCandidate};
 use comer_native::preprocess::{Point, Stroke};
 use comer_native::source::Vocab;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use tauri::Manager;
 
-const ENCODER_BYTES: &[u8] = include_bytes!("../../public/models/comer/encoder_int8.onnx");
-const DECODER_BYTES: &[u8] = include_bytes!("../../public/models/comer/decoder_int8.onnx");
-const VOCAB_JSON: &str = include_str!("../../public/models/comer/vocab.json");
+const MODEL_DIR: &str = "models/comer";
+const ENCODER_ONNX: &str = "encoder_int8.onnx";
+const DECODER_ONNX: &str = "decoder_int8.onnx";
+const VOCAB_JSON: &str = "vocab.json";
 
 #[derive(Deserialize)]
 pub struct NativePoint {
@@ -44,30 +49,84 @@ pub struct NativeCandidate {
     pub latex: String,
 }
 
+#[derive(Serialize)]
+pub struct NativeOcrStatus {
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Where the model files live for this run.
+pub struct NativeOcrPaths {
+    pub models_dir: PathBuf,
+}
+
+impl NativeOcrPaths {
+    /// Bundle resources first (installed app), then the directory holding the
+    /// executable — `tauri dev` and plain cargo runs get the same files staged
+    /// there by the build script.
+    pub fn resolve(app: &tauri::AppHandle) -> Result<NativeOcrPaths, String> {
+        let dirs: Vec<PathBuf> = [app.path().resource_dir().ok(), current_exe_dir()].into_iter().flatten().collect();
+        let models_dir = find_dir(&dirs, MODEL_DIR).ok_or_else(|| format!("{MODEL_DIR} not found in the bundle"))?;
+        Ok(NativeOcrPaths { models_dir })
+    }
+}
+
+fn current_exe_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
+fn find_dir(dirs: &[PathBuf], rel: &str) -> Option<PathBuf> {
+    dirs.iter().map(|d| d.join(rel)).find(|p| p.is_dir())
+}
+
+fn missing_piece(paths: &NativeOcrPaths) -> Option<String> {
+    for name in [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON] {
+        if !paths.models_dir.join(name).is_file() {
+            return Some(format!("models/comer/{name} not found"));
+        }
+    }
+    None
+}
+
+pub fn status_at(paths: Result<NativeOcrPaths, String>) -> NativeOcrStatus {
+    let unavailable = |reason: String| NativeOcrStatus { available: false, reason: Some(reason) };
+    let paths = match paths {
+        Ok(p) => p,
+        Err(e) => return unavailable(e),
+    };
+    match missing_piece(&paths) {
+        Some(m) => unavailable(m),
+        None => NativeOcrStatus { available: true, reason: None },
+    }
+}
+
 struct Pipeline {
     encoder: Box<dyn comer_native::decode::Session>,
     decoder: Box<dyn comer_native::decode::Session>,
     vocab: Vocab,
 }
 
-fn pipeline() -> Result<&'static Mutex<Pipeline>, String> {
+fn pipeline(paths: &NativeOcrPaths) -> Result<&'static Mutex<Pipeline>, String> {
     static PIPELINE: OnceLock<Result<Mutex<Pipeline>, String>> = OnceLock::new();
     PIPELINE
-        .get_or_init(|| {
-            let encoder = comer_native::ort_engine::OrtSession::from_memory(ENCODER_BYTES).map_err(|e| format!("encoder load: {e}"))?;
-            let decoder = comer_native::ort_engine::OrtSession::from_memory(DECODER_BYTES).map_err(|e| format!("decoder load: {e}"))?;
-            let vocab = Vocab::from_json_str(VOCAB_JSON).map_err(|e| format!("vocab: {e}"))?;
-            Ok(Mutex::new(Pipeline { encoder: Box::new(encoder), decoder: Box::new(decoder), vocab }))
-        })
+        .get_or_init(|| init_pipeline(paths))
         .as_ref()
         .map_err(|e| e.clone())
 }
 
-/// Tauri command: strokes → `{text, confidence, latex}` candidates. Identical
-/// surface to `recognizeStrokes` on the web side (post-processing included).
-#[tauri::command]
-pub fn ocr_native_recognize(strokes: Vec<NativeStroke>) -> Result<Vec<NativeCandidate>, String> {
-    let guard = pipeline()?;
+fn init_pipeline(paths: &NativeOcrPaths) -> Result<Mutex<Pipeline>, String> {
+    let encoder = comer_native::ort_engine::OrtSession::load(&paths.models_dir.join(ENCODER_ONNX)).map_err(|e| format!("encoder load: {e}"))?;
+    let decoder = comer_native::ort_engine::OrtSession::load(&paths.models_dir.join(DECODER_ONNX)).map_err(|e| format!("decoder load: {e}"))?;
+    let raw = std::fs::read_to_string(paths.models_dir.join(VOCAB_JSON)).map_err(|e| format!("vocab: {e}"))?;
+    let vocab = Vocab::from_json_str(&raw).map_err(|e| format!("vocab: {e}"))?;
+    Ok(Mutex::new(Pipeline { encoder: Box::new(encoder), decoder: Box::new(decoder), vocab }))
+}
+
+/// Core of the command, shared with the integration test: explicit paths, no
+/// Tauri runtime needed.
+pub fn recognize_at(paths: Result<NativeOcrPaths, String>, strokes: Vec<NativeStroke>) -> Result<Vec<NativeCandidate>, String> {
+    let guard = pipeline(&paths?)?;
     let mut pipeline = guard.lock().map_err(|_| "pipeline poisoned")?;
     let ink: Vec<Stroke> = strokes.iter().map(|s| Stroke::from(s)).collect();
     let Pipeline { encoder, decoder, vocab } = &mut *pipeline;
@@ -76,4 +135,19 @@ pub fn ocr_native_recognize(strokes: Vec<NativeStroke>) -> Result<Vec<NativeCand
         .into_iter()
         .map(|c| NativeCandidate { text: c.text, confidence: c.confidence, latex: c.latex })
         .collect())
+}
+
+/// Tauri command: strokes → `{text, confidence, latex}` candidates. Identical
+/// surface to `recognizeStrokes` on the web side (post-processing included).
+#[tauri::command]
+pub fn ocr_native_recognize(app: tauri::AppHandle, strokes: Vec<NativeStroke>) -> Result<Vec<NativeCandidate>, String> {
+    recognize_at(NativeOcrPaths::resolve(&app), strokes)
+}
+
+/// Tauri command: can this shell run the native pipeline right now? A file
+/// check only — the pipeline itself is not built, so an unusable install costs
+/// one cheap call, never a session.
+#[tauri::command]
+pub fn ocr_native_available(app: tauri::AppHandle) -> NativeOcrStatus {
+    status_at(NativeOcrPaths::resolve(&app))
 }

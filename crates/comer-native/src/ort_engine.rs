@@ -31,6 +31,16 @@ impl OrtSession {
     }
 }
 
+/// Pin the ONNX Runtime library the shell ships (bundle resource or the copy
+/// staged next to the executable) before the first session is built. Must run
+/// before any other ort API; later calls cannot change the library any more.
+/// `load-dynamic` ort itself panics when the library cannot load, so callers
+/// verify the path first and only call this once the file is known good.
+#[cfg(feature = "load-dynamic")]
+pub fn init_dylib(path: &Path) {
+    let _ = ort::init_from(path.to_string_lossy()).commit();
+}
+
 fn to_ort_value(t: &Tensor) -> Result<ort::value::Value, Box<dyn Error>> {
     let dims: Vec<i64> = t.dims.iter().map(|&d| d as i64).collect();
     match &t.data {

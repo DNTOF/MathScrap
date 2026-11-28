@@ -22,7 +22,10 @@ serde_json = "1"
 tauri = { version = "=2.12.4", features = [] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-fs = "2.7.1"
-# opt-in native CoMER pipeline (round 3): compiled only with the `native-ocr` feature
+# native CoMER pipeline, compiled only with the `native-ocr` feature. ort's
+# Windows prebuilt is a static library, so there is no runtime library to ship;
+# the model files are bundle resources and a missing piece can only mean
+# "unavailable", never a broken start.
 comer-native = { path = "../crates/comer-native", default-features = false, optional = true }
 
 [features]

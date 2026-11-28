@@ -34,22 +34,37 @@ fn mcp_result(
     hub.complete(&id, ok, result, error)
 }
 
-// opt-in native OCR (cargo feature `native-ocr`, runtime flag `?ocr-native=1`).
+// native OCR (cargo feature `native-ocr`, on by default in Windows packaging).
 // The handler registration below switches with the feature so the plain shell
-// builds unchanged. The module is public so the integration test
-// (tests/native_ocr.rs) can drive the exact command implementation.
+// builds unchanged; both register `ocr_native_available` so the frontend probe
+// always gets an answer, never a missing-command error. The module is public so
+// the integration test (tests/native_ocr.rs) can drive the exact command
+// implementation. The stub stays private like the other root commands — a pub
+// command at the crate root makes tauri's generated macros collide.
 #[cfg(feature = "native-ocr")]
 pub mod ocr_native;
 #[cfg(feature = "native-ocr")]
-use ocr_native::ocr_native_recognize;
+use ocr_native::{ocr_native_available, ocr_native_recognize};
+
+#[cfg(not(feature = "native-ocr"))]
+#[derive(serde::Serialize)]
+struct OcrNativeStatus {
+    available: bool,
+}
+
+#[cfg(not(feature = "native-ocr"))]
+#[tauri::command(rename = "ocr_native_available")]
+fn ocr_native_available_stub() -> OcrNativeStatus {
+    OcrNativeStatus { available: false }
+}
 
 #[cfg(feature = "native-ocr")]
 macro_rules! native_handler {
-    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_recognize] };
+    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_recognize, ocr_native_available] };
 }
 #[cfg(not(feature = "native-ocr"))]
 macro_rules! native_handler {
-    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*] };
+    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_available_stub] };
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
