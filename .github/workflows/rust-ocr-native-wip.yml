@@ -18,9 +18,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: cargo test
-        run: cargo test -p comer-native
+        # The repo has no workspace Cargo.toml at the root; every cargo call
+        # points at the crate manifest, while model/fixture paths stay
+        # repo-root relative for all jobs.
+        run: cargo test --manifest-path crates/comer-native/Cargo.toml
       - name: 13-fixture parity vs onnxruntime-web baseline
-        run: cargo run -p comer-native --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json
+        run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json
 
   ios:
     runs-on: macos-14
@@ -37,7 +40,7 @@ jobs:
           mkdir -p ../ortlib
           cp "$BIN" ../ortlib/libonnxruntime.a
       - name: cargo build (aarch64-apple-ios, static link to the pod binary)
-        run: ORT_LIB_LOCATION=$GITHUB_WORKSPACE/ortlib cargo build -p comer-native --release --target aarch64-apple-ios --features ort
+        run: ORT_LIB_LOCATION=$GITHUB_WORKSPACE/ortlib cargo build --manifest-path crates/comer-native/Cargo.toml --release --target aarch64-apple-ios --features ort
 
   android:
     runs-on: ubuntu-24.04
@@ -54,6 +57,6 @@ jobs:
           curl -sL -o ort.aar https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/onnxruntime-android-1.22.0.aar
           mkdir ortlib && cd ortlib && unzip -o -q ../ort.aar "jni/arm64-v8a/*"
       - name: cargo build (aarch64-linux-android, load-dynamic against the AAR .so)
-        run: ORT_LIB_LOCATION=$GITHUB_WORKSPACE/ortlib cargo build -p comer-native --release --target aarch64-linux-android --features ort,load-dynamic
+        run: ORT_LIB_LOCATION=$GITHUB_WORKSPACE/ortlib cargo build --manifest-path crates/comer-native/Cargo.toml --release --target aarch64-linux-android --features ort,load-dynamic
         env:
           CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: ${{ steps.ndk.outputs.ndk-toolchain-dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
