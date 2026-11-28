@@ -24,8 +24,17 @@ mkdir -p packaging/out
 # The native CoMER pipeline rides along by default: the Rust backend runs the
 # models directly, with the model files as bundle resources (see
 # tauri.windows.conf.json). ONNX Runtime itself is statically linked by ort's
-# Windows prebuilt, so there is no runtime library to carry. Without a usable
-# install the app falls back to the onnxruntime-web path it has always used.
+# Windows prebuilt, so there is no runtime library to carry, and the DirectML
+# graphics stack it links is delay-loaded (build.rs /DELAYLOAD), so startup
+# resolves none of it. Without a usable install the app falls back to the
+# onnxruntime-web path it has always used.
+#
+# Minimum Windows version for the packaged exe, verified against its normal
+# import table (R4-DELAYLOAD.md): everything left there exists in Windows 10
+# 1803, except MSVCP140.dll/_1 — the VC++ 2015-2022 runtime, in-box on
+# Windows 11 (verified on the packaging machine) and delivered by the
+# redistributable on Windows 10 (documented; a bare Windows 10 1803 install
+# was not verified on real hardware).
 args=(build --bundles nsis --ci --features native-ocr)
 if [[ -n "${WINDOWS_CERTIFICATE_THUMBPRINT:-}" ]]; then
   args+=(--config "{\"bundle\":{\"windows\":{\"certificateThumbprint\":\"${WINDOWS_CERTIFICATE_THUMBPRINT}\",\"digestAlgorithm\":\"sha256\",\"timestampUrl\":\"http://timestamp.digicert.com\"}}}")
