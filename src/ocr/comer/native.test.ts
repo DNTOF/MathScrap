@@ -13,6 +13,8 @@ import {
   OCR_NATIVE_STORAGE_KEY,
 } from './native.ts'
 import { loadModelBytes, recognizeMath } from './web.ts'
+import { mockRecognizer } from '../recognizer.ts'
+import { OCR_COMPAT_STORAGE_KEY } from '../support.ts'
 import type { Stroke } from '../../board/types.ts'
 
 const w = globalThis as Record<string, unknown>
@@ -204,4 +206,45 @@ test('web fallback model bytes: a backend failure names the missing path', async
     loadModelBytes('http://bundle.invalid/models/comer/encoder_int8.onnx', 'encoder_int8.onnx'),
     /models\/comer\/encoder_int8\.onnx: not found in the bundle/,
   )
+})
+
+// The mock invoke answers only the two native commands: if the dispatcher ever
+// drifted onto the WASM runtime, loadSessions would hit `ocr_native_model_bytes`
+// (or an unstubbed fetch) and the test would fail instead of quietly passing.
+function healthyNativeShell(): string[] {
+  const cmds: string[] = []
+  setTauri(async (cmd) => {
+    cmds.push(cmd)
+    if (cmd === 'ocr_native_available') return { available: true }
+    if (cmd === 'ocr_native_recognize') return [{ text: 'y = 2', confidence: 0.97, latex: 'y = 2' }]
+    throw new Error(`unexpected command ${cmd}`)
+  })
+  return cmds
+}
+
+test('recognizeMath on a healthy shell runs the native command, never the WASM runtime', async () => {
+  setBrowser('', null)
+  const cmds = healthyNativeShell()
+  const out = await recognizeMath(formulaInk)
+  assert.deepEqual(out, [{ text: 'y = 2', confidence: 0.97, latex: 'y = 2' }])
+  assert.deepEqual(cmds, ['ocr_native_available', 'ocr_native_recognize'])
+})
+
+test('a forced compat runtime (ocr-compat override) does not bypass the native dispatcher', async () => {
+  setBrowser('', null)
+  w.localStorage = { getItem: (k: string) => (k === OCR_COMPAT_STORAGE_KEY ? '1' : null) }
+  const cmds = healthyNativeShell()
+  const out = await recognizeMath(formulaInk)
+  assert.equal(out[0]?.text, 'y = 2')
+  assert.ok(cmds.includes('ocr_native_recognize'), 'native ran even though the WASM runtime is compat')
+})
+
+test('the sheet recognizer facade routes healthy-shell ink to the native command', async () => {
+  // the only Recognizer the app hands ink to (manual recognize and the auto pass)
+  setBrowser('', null)
+  const cmds = healthyNativeShell()
+  const out = await mockRecognizer.recognize(formulaInk)
+  assert.equal(out[0]?.text, 'y = 2')
+  assert.equal(out[0]?.confidence, 0.97)
+  assert.ok(cmds.includes('ocr_native_recognize'), 'the facade reached the native command')
 })
