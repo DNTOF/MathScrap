@@ -1,5 +1,10 @@
 # comer-native（CoMER INT8 原生推理原型 · 第 1 轮）
 
+> 现状（2026-11-29）：这条管线已在 Windows 桌面默认启用（Tauri `native-ocr` feature；
+> 预处理/解码/推理/classifyInk 全部在 Rust，bind/sigma/repair/gate 后处理也已移植并有
+> parity 测试）。下文按轮次保留为历史记录，早期「接入时默认关闭」「后处理未移植」等
+> 陈述已被后续轮次取代；当前验收结论与遗留限制以仓库根的 PURE-RUST-FINAL.md 为准。
+
 目标：把 `public/models/comer`（encoder/decoder INT8 ONNX）+ `src/ocr` 的 TS 预处理/解码搬到 Rust（未来 Tauri 后端），彻底摆脱 WebView/wasm——iPadOS 15 Safari 无 wasm SIMD，现走 onnxruntime-web 1.18 非 SIMD compat 路径（慢数倍）。
 
 **本轮（round 1）只做引擎可行性验证**，不改 Web 应用：新路径未来经 Tauri command 暴露（前端传笔迹 → Rust 预处理 + encoder/decoder + 按 TS 同样方式解码 → LaTeX+置信度），接入时默认关闭，沿用 `src/ocr/support.ts` 的 runtime 选择模式扩一个 `native` 档（`?ocr-native=1` / `localStorage mathscrap.ocr-native`，默认 `0`，与 `ocr-compat` 同款开关样式；MCP 仍仅桌面）。

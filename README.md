@@ -241,6 +241,6 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md): how to report issues, the local check 
 
 ## 许可和作者 / License and authors
 
-Apache-2.0。见 [LICENSE](./LICENSE) 和 [NOTICE](./NOTICE)。版权人是 DNTOF。提交作者是 DNT_OF。
+Apache-2.0。见 [LICENSE](./LICENSE) 和 [NOTICE](./NOTICE)。版权人是 DNTOF；提交历史里的作者身份不止一种，以 `git log` 为准。
 
-Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE). The copyright holder is DNTOF. Commits are authored by DNT_OF.
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE). The copyright holder is DNTOF; commit authorship varies across the history, and `git log` is the record.
