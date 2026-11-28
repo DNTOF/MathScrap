@@ -9,15 +9,13 @@
 //
 // Assertions:
 //   1. no import (normal or delay-load) is named onnxruntime*.dll;
-//   2. DirectML.dll, if bound at all, is reported with its binding kind. As of
-//      ort 2.0.0-rc.10's Windows static prebuilt this is a NORMAL import (one
-//      ordinal), and a normal import is resolved by the loader at process
-//      start: on a machine without DirectML.dll the app would not come up.
-//      That is acceptable only because DirectML.dll is in-box on Windows 10
-//      1903+ / Windows 11 (verified present in C:\Windows\System32 on the
-//      packaging machine) and the package targets those — so the fact is
-//      reported rather than failed, but it must not silently change kind or
-//      disappear: the note below names it explicitly;
+//   2. the DirectML provider's graphics stack (DirectML.dll, d3d12.dll,
+//      dxgi.dll, dxcore.dll) must be delay-load ONLY. Inference is CPU-only —
+//      no execution provider is registered (crates/comer-native) — so nothing
+//      ever calls into them, and a delay-load import costs nothing at process
+//      start. A NORMAL import of any of these is a regression: build.rs's
+//      /DELAYLOAD flags (R4) stopped the loader from resolving them before
+//      main(), and machines without them must not die at startup again;
 //   3. every other import is a Windows system DLL from the whitelist below.
 //      Anything outside the whitelist fails the check with the reason, so new
 //      third-party DLL dependencies cannot slip into the package silently.
@@ -37,8 +35,9 @@ const DEFAULT_EXE = path.join('src-tauri', 'target', 'release', 'mathscrap.exe')
 //  - combase.dll: WinRT activation, in-box Windows 8+;
 //  - comctl32.dll / dwmapi.dll / shcore.dll / uxtheme.dll: shell/windowing;
 //  - d3d12.dll / dxcore.dll / dxgi.dll: DirectML provider's graphics stack,
-//    in-box Windows 10 (dxcore since 2004 — this is what makes Windows 10
-//    2004+ the effective floor for the packaged exe, see the report);
+//    in-box Windows 10 (dxcore since 2004) — but they must never be a
+//    startup-time dependency, so MUST_BE_DELAY_LOAD above governs them and
+//    the whitelist entries here are only reached if that rule is ever lifted;
 //  - msvcp140.dll / msvcp140_1.dll / vcruntime140.dll / vcruntime140_1.dll:
 //    VC++ 2015-2022 runtime pulled in by the static ONNX Runtime (C++).
 //    In-box on Windows 11; delivered by the redistributable on Windows 10.
@@ -99,6 +98,10 @@ const SYSTEM_DLLS = new Set([
 // API set / virtual DLL prefixes: virtual stubs resolved by the loader against
 // real system DLLs, never files to ship.
 const SYSTEM_PREFIXES = ['api-ms-win-', 'ext-ms-win-']
+
+// The DirectML execution provider's graphics stack: never a normal import.
+// Delay-load only (or absent entirely, should ort stop linking the provider).
+const MUST_BE_DELAY_LOAD = new Set(['directml.dll', 'd3d12.dll', 'dxgi.dll', 'dxcore.dll'])
 
 function fail(message) {
   console.error(`check-exe-imports: ${message}`)
@@ -233,16 +236,19 @@ function main() {
 
   // --- assertions -----------------------------------------------------------
   const problems = []
+  const delaySeen = new Set()
   for (const entry of entries) {
     const dll = entry.dll.toLowerCase()
     if (/^onnxruntime/.test(dll)) {
       problems.push(`onnx runtime must be statically linked: found ${entry.kind} of ${entry.dll}`)
       continue
     }
-    if (dll === 'directml.dll') {
-      console.log(`note: DirectML.dll is bound as a ${entry.kind === 'import' ? 'NORMAL import (loader resolves it at process start)' : 'delay-load (resolved on first call)'}: ${entry.functions.length} thunk(s) [${entry.functions.join(', ')}]`)
+    if (MUST_BE_DELAY_LOAD.has(dll)) {
+      delaySeen.add(dll)
       if (entry.kind === 'import') {
-        console.log('      A machine without DirectML.dll would fail before main(). ort 2.0.0-rc.10\'s Windows static prebuilt hard-links the DML provider this way — nothing in the crate makes it delay-load, and the package does not ship the DLL. Acceptable only because DirectML.dll is in-box on Windows 10 1903+ / Windows 11 (verified in C:\\Windows\\System32 on the packaging machine). comer-native only ever creates CPU sessions, so the DML code path is never exercised at runtime — the import is a startup-time prerequisite, not a runtime dependency.')
+        problems.push(`${entry.dll} is a NORMAL import: the loader would resolve it at process start and machines without it die before main() — build.rs's /DELAYLOAD flags must cover it`)
+      } else {
+        console.log(`ok  ${entry.dll} is delay-load only (${entry.functions.length} thunk(s) [${entry.functions.join(', ')}]) — never loaded on the CPU inference path`)
       }
       continue
     }
@@ -250,12 +256,15 @@ function main() {
     if (SYSTEM_PREFIXES.some((prefix) => dll.startsWith(prefix))) continue
     problems.push(`non-system DLL ${entry.dll} (${entry.kind}) is not in the whitelist — if it is really in-box on Windows, add it to SYSTEM_DLLS with a justification; if it is third-party, it must ship or go`)
   }
+  for (const dll of MUST_BE_DELAY_LOAD) {
+    if (!delaySeen.has(dll)) console.log(`note: ${dll} is not imported at all (ort no longer links the DirectML provider?) — acceptable`)
+  }
 
   if (problems.length) {
     for (const problem of problems) console.error(`FAIL ${problem}`)
     process.exit(1)
   }
-  console.log(`check-exe-imports ok: ${imports.length} import(s), ${delays.length} delay-load DLL(s), no onnxruntime*.dll, whitelist clean`)
+  console.log(`check-exe-imports ok: ${imports.length} import(s), ${delays.length} delay-load DLL(s), no onnxruntime*.dll, graphics stack delay-load, whitelist clean`)
 }
 
 main()

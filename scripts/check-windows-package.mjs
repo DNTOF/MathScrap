@@ -135,8 +135,8 @@ function checkArchive(archive, seven, kind) {
   const dlls = entries.filter((entry) => entry.path.toLowerCase().endsWith('.dll') && !entry.path.startsWith('$PLUGINSDIR/'))
   const installerPlugins = entries.filter((entry) => entry.path.startsWith('$PLUGINSDIR/') && entry.path.toLowerCase().endsWith('.dll'))
   if (installerPlugins.length) console.log(`note: ${kind} embeds NSIS installer plugin DLL(s) (extracted to a temp dir at install time, not into the app dir): ${installerPlugins.map((entry) => entry.path).join(', ')}`)
-  if (dlls.length) console.log(`note: ${kind} payload contains DLL(s): ${dlls.map((entry) => entry.path).join(', ')} — a shipped DirectML.dll would mean the static-link story changed; see R3-PACKAGING-VERIFY.md`)
-  else console.log(`note: ${kind} payload ships no DLL (static ONNX Runtime; DirectML.dll resolved in-box)`)
+  if (dlls.length) console.log(`note: ${kind} payload contains DLL(s): ${dlls.map((entry) => entry.path).join(', ')} — the package should ship no runtime DLL; the graphics-stack DLLs are delay-load imports instead (R4-DELAYLOAD.md)`)
+  else console.log(`note: ${kind} payload ships no DLL (static ONNX Runtime; graphics-stack DLLs delay-loaded, never on the CPU path)`)
 }
 
 const outDir = path.join('packaging', 'out')
