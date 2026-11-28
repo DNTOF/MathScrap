@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../public/models/comer/encoder_int8.onnx": "models/comer/encoder_int8.onnx",
+      "../public/models/comer/decoder_int8.onnx": "models/comer/decoder_int8.onnx",
+      "../public/models/comer/vocab.json": "models/comer/vocab.json"
+    }
+  }
+}
