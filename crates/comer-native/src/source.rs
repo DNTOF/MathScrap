@@ -130,7 +130,7 @@ pub fn tokens_to_source(tokens: &[String]) -> String {
         }
         if cur == "\\sum" || cur == "\\int" {
             let mut out = cur;
-            let mut take = |mark: &str, i: &mut usize, out: &mut String| {
+            let take = |mark: &str, i: &mut usize, out: &mut String| {
                 let mut j = *i;
                 if repaired.get(j).map(|t| t == "\\limits").unwrap_or(false) {
                     j += 1;

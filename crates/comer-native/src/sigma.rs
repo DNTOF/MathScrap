@@ -70,7 +70,6 @@ pub fn looks_like_isolated_sigma(strokes: &[Stroke]) -> bool {
 }
 
 struct Bounds {
-    x0: f64,
     y0: f64,
     w: f64,
     h: f64,
@@ -273,5 +272,5 @@ fn bounds(pts: &[Point]) -> Bounds {
         x1 = x1.max(p.x);
         y1 = y1.max(p.y);
     }
-    Bounds { x0, y0, w: x1 - x0, h: y1 - y0 }
+    Bounds { y0, w: x1 - x0, h: y1 - y0 }
 }
