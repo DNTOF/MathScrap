@@ -293,5 +293,5 @@ if (noiseHallucinations.length > 0) {
   console.error(`GATE FAIL: noise samples produced output the baseline does not: ${noiseHallucinations.join(', ')}`)
   ok = false
 }
-console.log(ok ? '\nparity-extended: ok' : '\nparity-extended: gate not met — see R4-CI-PARITY.md (fix-before section) for the attribution')
+console.log(ok ? '\nparity-extended: ok' : '\nparity-extended: gate not met — see docs/dev-notes/R4-CI-PARITY.md (fix-before section) for the attribution')
 process.exit(ok ? 0 : 1)

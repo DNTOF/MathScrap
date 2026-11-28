@@ -2,7 +2,7 @@
 // dependency beyond Node itself, and list every DLL it binds by name. Windows
 // packaging uses this to prove the statically-linked ONNX Runtime did not grow
 // a runtime DLL dependency: the "no onnxruntime.dll to miss" guarantee in
-// NATIVE-OCR-ROUND1.md is structural only as long as the binary says so.
+// docs/dev-notes/NATIVE-OCR-ROUND1.md is structural only as long as the binary says so.
 //
 // Usage: node scripts/check-exe-imports.mjs [path-to-exe]
 //   default exe: src-tauri/target/release/mathscrap.exe

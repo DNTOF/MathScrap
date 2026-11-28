@@ -31,7 +31,7 @@
 
 - **推理**：ort 2.0.0-rc.10 静态链接官方 Windows 预编译（无 onnxruntime.dll 可缺）；
   DirectML/d3d12/dxgi/dxcore 经 build.rs `/DELAYLOAD` 延迟导入，CPU 推理路径从不触碰，
-  dml_probe 在会话加载时记录实际注册的 execution provider（R4-DELAYLOAD.md）。
+  dml_probe 在会话加载时记录实际注册的 execution provider（docs/dev-notes/R4-DELAYLOAD.md）。
 - **模型**：encoder/decoder/vocab 三个文件作为 bundle resources 装入 NSIS 与便携 zip 的
   `models/comer/`，包内唯一一份（dist 里的重复副本与 compat decoder 在打包时剔除，
   `MATHSCRAP_STRIP_DIST_MODELS=1`）；vocab.json 为 LF 字节、sha256 与

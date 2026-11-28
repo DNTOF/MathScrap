@@ -7,7 +7,7 @@
 # compile and pass the 13-fixture parity on ubuntu-latest (x86_64 linux-gnu) and
 # macos-latest (aarch64 apple-darwin), and the src-tauri shell builds and runs
 # its native-ocr integration tests on both. It does not package anything; that
-# needs the platform-specific bundle decisions described in R3-CROSSPLATFORM.md.
+# needs the platform-specific bundle decisions described in docs/dev-notes/R3-CROSSPLATFORM.md.
 #
 # Note: this repository has no root Cargo.toml — every crate is its own
 # workspace — so every cargo command uses an explicit --manifest-path.

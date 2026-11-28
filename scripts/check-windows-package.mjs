@@ -10,7 +10,7 @@
 //   - when packaging/out holds artifacts, list them with 7-Zip: each model
 //     file exactly once, mathscrap.exe present, and no onnxruntime*.dll
 //     anywhere (the static link must not have grown a runtime dependency —
-//     DirectML.dll presence is reported factually, see R3-PACKAGING-VERIFY.md).
+//     DirectML.dll presence is reported factually, see docs/dev-notes/R3-PACKAGING-VERIFY.md).
 //
 // Runs on any OS: the artifact step is skipped when nothing was packaged.
 // CI: the `checks` job runs the static part on Linux; the `windows` job runs
@@ -138,7 +138,7 @@ function checkArchive(archive, seven, kind) {
   const dlls = entries.filter((entry) => entry.path.toLowerCase().endsWith('.dll') && !entry.path.startsWith('$PLUGINSDIR/'))
   const installerPlugins = entries.filter((entry) => entry.path.startsWith('$PLUGINSDIR/') && entry.path.toLowerCase().endsWith('.dll'))
   if (installerPlugins.length) console.log(`note: ${kind} embeds NSIS installer plugin DLL(s) (extracted to a temp dir at install time, not into the app dir): ${installerPlugins.map((entry) => entry.path).join(', ')}`)
-  if (dlls.length) console.log(`note: ${kind} payload contains DLL(s): ${dlls.map((entry) => entry.path).join(', ')} — the package should ship no runtime DLL; the graphics-stack DLLs are delay-load imports instead (R4-DELAYLOAD.md)`)
+  if (dlls.length) console.log(`note: ${kind} payload contains DLL(s): ${dlls.map((entry) => entry.path).join(', ')} — the package should ship no runtime DLL; the graphics-stack DLLs are delay-load imports instead (docs/dev-notes/R4-DELAYLOAD.md)`)
   else console.log(`note: ${kind} payload ships no DLL (static ONNX Runtime; graphics-stack DLLs delay-loaded, never on the CPU path)`)
 }
 
