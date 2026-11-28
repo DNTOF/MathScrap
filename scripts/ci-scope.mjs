@@ -220,6 +220,11 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
+/** execFileSync on a piped stderr attaches git's own output to the error; surface it. */
+function gitDetail(error) {
+  return (error && typeof error.stderr === 'string' && error.stderr.trim()) || (error instanceof Error ? error.message : 'no output')
+}
+
 function gitOk(cwd, args) {
   try {
     git(cwd, args)
@@ -239,8 +244,9 @@ export function assertBaseline(cwd, base, head) {
   let mergeBase
   try {
     mergeBase = git(cwd, ['merge-base', base, head]).trim()
-  } catch {
-    throw new Error('git merge-base failed.')
+  } catch (error) {
+    // git's own stderr names the actual conflict (unrelated histories, bad rev…)
+    throw new Error(`git merge-base ${base} ${head} failed: ${gitDetail(error)}`)
   }
   return mergeBase
 }
@@ -258,8 +264,8 @@ export function entriesFromGit(cwd, base, head) {
   let raw
   try {
     raw = git(cwd, ['diff', '--raw', '-M', mergeBase, head])
-  } catch {
-    throw new Error('git diff failed.')
+  } catch (error) {
+    throw new Error(`git diff --raw ${mergeBase} ${head} failed: ${gitDetail(error)}`)
   }
   const entries = []
   for (const line of raw.split('\n')) {
