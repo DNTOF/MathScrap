@@ -45,7 +45,7 @@
   同样不依赖网络。唯一的系统级依赖是 WebView2（安装机已有）与 VC++ 运行时
   （MSVCP140/_1，Windows 11 内置、Win10 需 redistributable，见未完成清单）。
 
-## 三、测试结果（最终 HEAD 43fa859，2026-11-29 本机，全部实跑）
+## 三、测试结果（2026-11-29 本机，全部实跑；最终提交以 `git log --oneline wip/r3-integration` 为准）
 
 | 测试 | 退出码 | 结果 |
 | --- | --- | --- |
@@ -112,7 +112,7 @@
 | `wip/r2-model-dedupe` | `b854c6e` | 轮 2：模型去重 + model_bytes 命令 |
 | `wip/r3-packaging-verify` | `b46e9f3` | DirectML 延迟加载 + dml_probe + 打包检查脚本 + packaged_layout 探针 |
 | `wip/r3-crossplatform` | `7d1f590` | decode.ts:93 修复 + classifyInk 移植（gate.rs）+ dispatcher + compat 移除 + macOS/Linux 脚手架 |
-| `wip/r3-integration` | `43fa859` | 整合主干：轮 3-5 全部提交 + 两个最终合并 |
+| `wip/r3-integration` | 以 `git log --oneline wip/r3-integration` 为准 | 整合主干：轮 3-5 全部提交 + 两个最终合并 |
 
 `wip/r3-integration` 上的合并：`042b5a9`（gitattributes）、`da17c3e`（resource-path-test）、
 `ea42f47`（model-dedupe）、`728812b`（packaging-verify）、`fa35800`（crossplatform）。
