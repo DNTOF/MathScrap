@@ -10,6 +10,7 @@
  "fixtures": [
   {
    "name": "y2-s06",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -135,6 +136,7 @@
   },
   {
    "name": "y2-s08",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -260,6 +262,7 @@
   },
   {
    "name": "y2-s12",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -385,6 +388,7 @@
   },
   {
    "name": "y2-s16",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -510,6 +514,7 @@
   },
   {
    "name": "y2-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -635,6 +640,7 @@
   },
   {
    "name": "yx-w2",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -753,6 +759,7 @@
   },
   {
    "name": "yx-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -871,6 +878,7 @@
   },
   {
    "name": "yx-w7",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -989,6 +997,7 @@
   },
   {
    "name": "a2-shl20",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -1348,6 +1357,7 @@
   },
   {
    "name": "a2-shl10",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -1707,6 +1717,7 @@
   },
   {
    "name": "a2-shr10",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -2066,6 +2077,7 @@
   },
   {
    "name": "a2-shr20",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -2429,6 +2441,7 @@
   },
   {
    "name": "frac-gap-y",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -2550,6 +2563,7 @@
   },
   {
    "name": "y2-gap-frac",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -2738,6 +2752,7 @@
   },
   {
    "name": "y2-combo",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -2863,6 +2878,7 @@
   },
   {
    "name": "yx-combo",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -2981,6 +2997,7 @@
   },
   {
    "name": "yx-combo2",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -3095,6 +3112,7 @@
   },
   {
    "name": "prose-note-w2",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -3248,6 +3266,7 @@
   },
   {
    "name": "prose-note-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -3401,6 +3420,7 @@
   },
   {
    "name": "prose-word",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -3504,6 +3524,7 @@
   },
   {
    "name": "prose-para",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -3786,6 +3807,7 @@
   },
   {
    "name": "prose-para-s13",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -4064,6 +4086,7 @@
   },
   {
    "name": "prose-note-shr02",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -4217,6 +4240,7 @@
   },
   {
    "name": "sigma-loop-w3",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -4430,6 +4454,7 @@
   },
   {
    "name": "sigma-loop-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -4643,6 +4668,7 @@
   },
   {
    "name": "sigma-hook-w3",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -4996,6 +5022,7 @@
   },
   {
    "name": "sigma-hook-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -5349,6 +5376,7 @@
   },
   {
    "name": "closed-zero-w3",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -5546,6 +5574,7 @@
   },
   {
    "name": "closed-zero-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -5743,6 +5772,7 @@
   },
   {
    "name": "bowl-u-w3",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -5999,6 +6029,7 @@
   },
   {
    "name": "bowl-u-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -6255,6 +6286,7 @@
   },
   {
    "name": "fork-y-w3",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -6496,6 +6528,7 @@
   },
   {
    "name": "fork-y-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -6737,6 +6770,7 @@
   },
   {
    "name": "point-pair-s08",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -7032,6 +7066,7 @@
   },
   {
    "name": "point-pair-s12",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -7331,6 +7366,7 @@
   },
   {
    "name": "point-pair-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -7626,6 +7662,7 @@
   },
   {
    "name": "arrow-s15",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -7801,6 +7838,7 @@
   },
   {
    "name": "arrow-w2",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -7976,6 +8014,7 @@
   },
   {
    "name": "sum-s07",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -8417,6 +8456,7 @@
   },
   {
    "name": "sum-s14",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -8858,6 +8898,7 @@
   },
   {
    "name": "sum-bar-shr015",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -8933,6 +8974,7 @@
   },
   {
    "name": "sum-bar-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -9008,6 +9050,7 @@
   },
   {
    "name": "sigma-s08",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -9068,6 +9111,7 @@
   },
   {
    "name": "sigma-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -9128,6 +9172,7 @@
   },
   {
    "name": "frac-w5",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -9215,6 +9260,7 @@
   },
   {
    "name": "wide-y2-yx",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -9430,6 +9476,7 @@
   },
   {
    "name": "long-yx-a2",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -9879,6 +9926,7 @@
   },
   {
    "name": "long-y-plus-2",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -10056,6 +10104,7 @@
   },
   {
    "name": "long-yax-plus-b",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -10464,6 +10513,7 @@
   },
   {
    "name": "long-two-plus-three-eq-five",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -10995,6 +11045,7 @@
   },
   {
    "name": "long-two-plus-four-eq-five",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -11503,6 +11554,7 @@
   },
   {
    "name": "long-frac-plus-frac",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -11675,6 +11727,7 @@
   },
   {
    "name": "long-frac-eq-y",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -11822,6 +11875,7 @@
   },
   {
    "name": "long-a2-then-frac",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -12244,6 +12298,7 @@
   },
   {
    "name": "stack-y2-yx",
+   "kind": "structured",
    "strokes": [
     {
      "points": [
@@ -12455,6 +12510,7 @@
   },
   {
    "name": "noise-s1-small",
+   "kind": "noise",
    "strokes": [
     {
      "points": [
@@ -12650,6 +12706,7 @@
   },
   {
    "name": "noise-s2-mid",
+   "kind": "noise",
    "strokes": [
     {
      "points": [
@@ -12966,6 +13023,7 @@
   },
   {
    "name": "noise-s3-wide",
+   "kind": "noise",
    "strokes": [
     {
      "points": [
@@ -13323,6 +13381,7 @@
   },
   {
    "name": "noise-dense",
+   "kind": "noise",
    "strokes": [
     {
      "points": [
@@ -13976,6 +14035,7 @@
   },
   {
    "name": "noise-w5",
+   "kind": "noise",
    "strokes": [
     {
      "points": [
@@ -14240,6 +14300,7 @@
   },
   {
    "name": "noise-tilted",
+   "kind": "noise",
    "strokes": [
     {
      "points": [
@@ -14512,6 +14573,7 @@
   },
   {
    "name": "blank-empty",
+   "kind": "skip",
    "strokes": [],
    "dims": {
     "height": 256,
@@ -14525,6 +14587,7 @@
   },
   {
    "name": "speck-dot",
+   "kind": "skip",
    "strokes": [
     {
      "points": [
@@ -14552,6 +14615,7 @@
   },
   {
    "name": "speck-ring",
+   "kind": "skip",
    "strokes": [
     {
      "points": [
@@ -14619,6 +14683,7 @@
   },
   {
    "name": "speck-one-point",
+   "kind": "skip",
    "strokes": [
     {
      "points": [

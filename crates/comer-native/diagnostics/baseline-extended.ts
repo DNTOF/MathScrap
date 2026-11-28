@@ -312,6 +312,14 @@ const samples: { name: string; strokes: InkStroke[] }[] = [
   { name: 'speck-one-point', strokes: [{ points: [{ x: 20, y: 20 }], lineWidth: 3 }] },
 ]
 
+// Sample classes for the parity gates: `structured` ink (formulas, glyphs,
+// prose-like marks) counts toward the 95% top-1 agreement gate; `noise`
+// scribbles are only required to behave like the baseline (no hallucinated
+// output) and stay out of the gate denominator; `skip` ink is
+// non-meaningful, both engines answer nothing.
+const NOISE_NAMES = new Set(['noise-s1-small', 'noise-s2-mid', 'noise-s3-wide', 'noise-dense', 'noise-w5', 'noise-tilted'])
+type SampleKind = 'structured' | 'noise' | 'skip'
+
 const fixtures: unknown[] = []
 const nonMeaningful: string[] = []
 
@@ -327,8 +335,10 @@ for (const sample of samples) {
     absSum += Math.abs(image.tensor[i])
   }
 
+  const kind: SampleKind = !meaningful ? 'skip' : NOISE_NAMES.has(sample.name) ? 'noise' : 'structured'
   const fixture: Record<string, unknown> = {
     name: sample.name,
+    kind,
     strokes: sample.strokes,
     dims: { height: image.height, width: image.width },
     tensorSum: sum,
