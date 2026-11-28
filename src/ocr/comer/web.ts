@@ -7,7 +7,7 @@ import type { InkStroke } from './preprocess.ts'
 import { assetUrl } from '../../lib/asset.ts'
 import { t } from '../../i18n/locale.ts'
 import { ocrRuntime } from '../support.ts'
-import { nativeModelBytes, nativePreferred, noteNativeFailure, recognizeNative } from './native.ts'
+import { nativeClassify, nativeModelBytes, nativePreferred, noteNativeFailure, recognizeNative } from './native.ts'
 
 const COMER_DIR = 'models/comer'
 const ENC_FILE = 'encoder_int8.onnx'
@@ -34,9 +34,10 @@ let chain: Promise<unknown> = Promise.resolve()
  */
 export function recognizeMath(strokes: Stroke[]): Promise<OcrCandidate[]> {
   const ink = toInk(strokes)
-  if (!ink.length || classifyInk(ink) === 'text') return Promise.resolve([])
+  if (!ink.length) return Promise.resolve([])
   const run = () => load().then((ready) => recognizeStrokes(ink, ready.encoder, ready.decoder, ready.vocab, 2))
   const job = chain.then(async () => {
+    if (!(await gateAccepts(ink))) return []
     if (await nativePreferred()) {
       try {
         return await recognizeNative(strokes)
@@ -53,6 +54,25 @@ export function recognizeMath(strokes: Stroke[]): Promise<OcrCandidate[]> {
     () => undefined,
   )
   return job
+}
+
+/**
+ * The ink gate decides whether this cluster reaches CoMER at all. Inside a
+ * native-capable shell it runs in Rust (`ocr_classify_ink`), so the whole
+ * pre-model path stays native; everything else — the web build, mobile shells,
+ * a missing or once-failed gate command — uses the TS gate below. Both answer
+ * the same classification (parity-checked by scripts/gate-parity.ts and the
+ * comer-native fixture test), so the switch is invisible to the user.
+ */
+async function gateAccepts(ink: InkStroke[]): Promise<boolean> {
+  if (await nativePreferred()) {
+    try {
+      return (await nativeClassify(ink)).role === 'formula'
+    } catch {
+      // half-built shell or one failed call: the TS gate keeps answering
+    }
+  }
+  return classifyInk(ink) !== 'text'
 }
 
 function load() {
