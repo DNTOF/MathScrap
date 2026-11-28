@@ -49,6 +49,14 @@ pub mod ocr_paths;
 pub mod ocr_native;
 #[cfg(feature = "native-ocr")]
 use ocr_native::{ocr_native_available, ocr_native_model_bytes, ocr_native_recognize};
+// native ink gate (`ocr_classify_ink`): the classifyInk decision runs here in
+// native-ocr shells, registered like the commands above. The stub rejects, so
+// a caller that somehow asks a feature-less shell for the gate gets the
+// rejection its fallback expects, never a missing-command error.
+#[cfg(feature = "native-ocr")]
+pub mod ocr_gate;
+#[cfg(feature = "native-ocr")]
+use ocr_gate::ocr_classify_ink;
 
 #[cfg(not(feature = "native-ocr"))]
 #[derive(serde::Serialize)]
@@ -62,13 +70,19 @@ fn ocr_native_available_stub() -> OcrNativeStatus {
     OcrNativeStatus { available: false }
 }
 
+#[cfg(not(feature = "native-ocr"))]
+#[tauri::command(rename = "ocr_classify_ink")]
+fn ocr_classify_ink_stub() -> Result<(), String> {
+    Err("native ink gate unavailable: this shell was built without the native OCR pipeline".into())
+}
+
 #[cfg(feature = "native-ocr")]
 macro_rules! native_handler {
-    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_recognize, ocr_native_model_bytes, ocr_native_available] };
+    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_recognize, ocr_native_model_bytes, ocr_native_available, ocr_classify_ink] };
 }
 #[cfg(not(feature = "native-ocr"))]
 macro_rules! native_handler {
-    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_available_stub] };
+    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_available_stub, ocr_classify_ink_stub] };
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
