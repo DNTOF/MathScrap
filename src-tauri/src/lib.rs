@@ -41,6 +41,10 @@ fn mcp_result(
 // the integration test (tests/native_ocr.rs) can drive the exact command
 // implementation. The stub stays private like the other root commands — a pub
 // command at the crate root makes tauri's generated macros collide.
+// The resource layout rules (`ocr_paths`) are shared by the feature builds and
+// stay compiled everywhere, so their regression tests run in both
+// configurations.
+pub mod ocr_paths;
 #[cfg(feature = "native-ocr")]
 pub mod ocr_native;
 #[cfg(feature = "native-ocr")]

@@ -7,6 +7,7 @@
 //! `ocr_native_available` answers false and the frontend quietly stays on
 //! onnxruntime-web; the command never brings the app down.
 
+use crate::ocr_paths::{candidate_roots, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, DECODER_ONNX, ENCODER_ONNX, VOCAB_JSON};
 use comer_native::engine::{recognize_strokes, OcrCandidate};
 use comer_native::preprocess::{Point, Stroke};
 use comer_native::source::Vocab;
@@ -14,11 +15,6 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
-
-const MODEL_DIR: &str = "models/comer";
-const ENCODER_ONNX: &str = "encoder_int8.onnx";
-const DECODER_ONNX: &str = "decoder_int8.onnx";
-const VOCAB_JSON: &str = "vocab.json";
 
 #[derive(Deserialize)]
 pub struct NativePoint {
@@ -49,56 +45,18 @@ pub struct NativeCandidate {
     pub latex: String,
 }
 
-#[derive(Serialize)]
-pub struct NativeOcrStatus {
-    pub available: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-/// Where the model files live for this run.
-pub struct NativeOcrPaths {
-    pub models_dir: PathBuf,
-}
-
 impl NativeOcrPaths {
     /// Bundle resources first (installed app), then the directory holding the
     /// executable — `tauri dev` and plain cargo runs get the same files staged
-    /// there by the build script.
+    /// there by the build script. The lookup rules themselves live in
+    /// [`crate::ocr_paths`], pure and tested without a Tauri runtime.
     pub fn resolve(app: &tauri::AppHandle) -> Result<NativeOcrPaths, String> {
-        let dirs: Vec<PathBuf> = [app.path().resource_dir().ok(), current_exe_dir()].into_iter().flatten().collect();
-        let models_dir = find_dir(&dirs, MODEL_DIR).ok_or_else(|| format!("{MODEL_DIR} not found in the bundle"))?;
-        Ok(NativeOcrPaths { models_dir })
+        resolve_roots(&candidate_roots(app.path().resource_dir().ok(), current_exe_dir()))
     }
 }
 
 fn current_exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
-}
-
-fn find_dir(dirs: &[PathBuf], rel: &str) -> Option<PathBuf> {
-    dirs.iter().map(|d| d.join(rel)).find(|p| p.is_dir())
-}
-
-fn missing_piece(paths: &NativeOcrPaths) -> Option<String> {
-    for name in [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON] {
-        if !paths.models_dir.join(name).is_file() {
-            return Some(format!("models/comer/{name} not found"));
-        }
-    }
-    None
-}
-
-pub fn status_at(paths: Result<NativeOcrPaths, String>) -> NativeOcrStatus {
-    let unavailable = |reason: String| NativeOcrStatus { available: false, reason: Some(reason) };
-    let paths = match paths {
-        Ok(p) => p,
-        Err(e) => return unavailable(e),
-    };
-    match missing_piece(&paths) {
-        Some(m) => unavailable(m),
-        None => NativeOcrStatus { available: true, reason: None },
-    }
 }
 
 struct Pipeline {
