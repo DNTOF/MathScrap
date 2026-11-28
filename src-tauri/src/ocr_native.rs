@@ -7,7 +7,7 @@
 //! `ocr_native_available` answers false and the frontend quietly stays on
 //! onnxruntime-web; the command never brings the app down.
 
-use crate::ocr_paths::{candidate_roots, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, DECODER_ONNX, ENCODER_ONNX, VOCAB_JSON};
+use crate::ocr_paths::{candidate_roots, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, DECODER_ONNX, ENCODER_ONNX, MODEL_DIR, MODEL_FILES, VOCAB_JSON};
 use comer_native::engine::{recognize_strokes, OcrCandidate};
 use comer_native::preprocess::{Point, Stroke};
 use comer_native::source::Vocab;
@@ -108,4 +108,27 @@ pub fn ocr_native_recognize(app: tauri::AppHandle, strokes: Vec<NativeStroke>) -
 #[tauri::command]
 pub fn ocr_native_available(app: tauri::AppHandle) -> NativeOcrStatus {
     status_at(NativeOcrPaths::resolve(&app))
+}
+
+/// Core of the model-bytes command, shared with the integration test: explicit
+/// paths, no Tauri runtime needed. The allowlist keeps the command to the files
+/// tauri.windows.conf.json actually ships — no traversal, no arbitrary reads.
+pub fn model_bytes_at(paths: Result<NativeOcrPaths, String>, file: &str) -> Result<Vec<u8>, String> {
+    let paths = paths?;
+    let name = match file {
+        f if MODEL_FILES.contains(&f) => f,
+        _ => return Err(format!("unknown model file '{file}'; this command serves only the bundle resources {MODEL_FILES:?}")),
+    };
+    std::fs::read(paths.models_dir.join(name)).map_err(|e| format!("{MODEL_DIR}/{name}: {e}"))
+}
+
+/// Tauri command: the raw bytes of one bundled model file for the
+/// onnxruntime-web fallback. The Windows build strips the web bundle's own copy
+/// of these files (scripts/strip-dist-models.mjs) — there the fallback reads
+/// them from the very resources the native pipeline uses, so the package
+/// carries the weights once. Raw IPC: `Vec<u8>` as a JSON array would triple
+/// the payload; `ipc::Response` delivers the ArrayBuffer as-is.
+#[tauri::command]
+pub fn ocr_native_model_bytes(app: tauri::AppHandle, file: String) -> Result<tauri::ipc::Response, String> {
+    model_bytes_at(NativeOcrPaths::resolve(&app), &file).map(tauri::ipc::Response::new)
 }

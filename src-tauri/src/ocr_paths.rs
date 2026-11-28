@@ -16,7 +16,12 @@ pub(crate) const ENCODER_ONNX: &str = "encoder_int8.onnx";
 pub(crate) const DECODER_ONNX: &str = "decoder_int8.onnx";
 pub(crate) const VOCAB_JSON: &str = "vocab.json";
 
-const MODEL_DIR: &str = "models/comer";
+pub(crate) const MODEL_DIR: &str = "models/comer";
+
+/// The three files tauri.windows.conf.json ships as bundle resources — what
+/// the native pipeline needs and all the model-bytes command is allowed to
+/// serve.
+pub(crate) const MODEL_FILES: [&str; 3] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON];
 
 /// Command answer for `ocr_native_available`: `available` mirrors whether the
 /// pipeline could start from here, `reason` names the missing piece when it
@@ -56,7 +61,7 @@ fn find_dir(dirs: &[PathBuf], rel: &str) -> Option<PathBuf> {
 }
 
 fn missing_piece(paths: &NativeOcrPaths) -> Option<String> {
-    for name in [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON] {
+    for name in MODEL_FILES {
         if !paths.models_dir.join(name).is_file() {
             return Some(format!("{MODEL_DIR}/{name} not found"));
         }

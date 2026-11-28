@@ -1,0 +1,28 @@
+// Windows desktop packaging (scripts/package-windows.sh sets the switch) strips
+// the CoMER model files from dist before `tauri build` embeds the bundle: the
+// shell already ships the very same files as bundle resources
+// (src-tauri/tauri.windows.conf.json), so the installer carries the weights
+// once instead of twice. The frontend reads them back through the
+// `ocr_native_model_bytes` command when its fetch misses (src/ocr/comer/web.ts).
+//
+// Only the three files the native pipeline resolves are removed; the compat
+// decoder and the license texts stay for the web fallback. Without the switch
+// this is a no-op, so a plain `tauri build` keeps a self-contained web bundle.
+import { existsSync, unlinkSync } from 'node:fs'
+import path from 'node:path'
+
+if (process.env.MATHSCRAP_STRIP_DIST_MODELS !== '1') {
+  console.log('strip-dist-models: skipped (MATHSCRAP_STRIP_DIST_MODELS is not 1)')
+  process.exit(0)
+}
+
+const dir = path.join(process.cwd(), 'dist', 'models', 'comer')
+const files = ['encoder_int8.onnx', 'decoder_int8.onnx', 'vocab.json']
+let removed = 0
+for (const name of files) {
+  const file = path.join(dir, name)
+  if (!existsSync(file)) continue
+  unlinkSync(file)
+  removed += 1
+}
+console.log(`strip-dist-models: removed ${removed}/${files.length} model files from dist/models/comer`)

@@ -12,7 +12,7 @@
 
 #![cfg(feature = "native-ocr")]
 
-use mathscrap_lib::ocr_native::{recognize_at, NativePoint, NativeStroke};
+use mathscrap_lib::ocr_native::{model_bytes_at, recognize_at, NativePoint, NativeStroke};
 use mathscrap_lib::ocr_paths::{status_at, NativeOcrPaths};
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -103,6 +103,38 @@ fn status_reports_a_usable_install() {
     let broken = status_at(Ok(NativeOcrPaths { models_dir: PathBuf::from("definitely/missing") }));
     assert!(!broken.available);
     assert!(broken.reason.is_some());
+}
+
+/// The web fallback reads the bundle resources through `ocr_native_model_bytes`
+/// when the packaged dist carries no model copy of its own (Windows builds
+/// strip the duplicate). The command must hand out exactly the bundled files.
+#[test]
+fn model_bytes_serve_the_bundled_files() {
+    for name in ["encoder_int8.onnx", "decoder_int8.onnx", "vocab.json"] {
+        let bytes = model_bytes_at(paths(), name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let on_disk = std::fs::read(paths().expect("repo models dir").models_dir.join(name)).expect("repo file readable");
+        assert!(!bytes.is_empty(), "{name} came back empty");
+        assert_eq!(bytes.len(), on_disk.len(), "{name} must be the repo bytes");
+    }
+    let vocab = model_bytes_at(paths(), "vocab.json").expect("vocab readable");
+    let text = String::from_utf8(vocab).expect("vocab.json is utf8");
+    assert!(text.trim_start().starts_with('{'), "vocab.json should parse as JSON");
+}
+
+#[test]
+fn model_bytes_reject_unknown_names_and_missing_directories() {
+    let unknown = model_bytes_at(paths(), "decoder_int8_compat.onnx").expect_err("not a bundle resource");
+    assert!(unknown.contains("unknown model file"), "clear reason: {unknown}");
+    let traversal = model_bytes_at(paths(), "../Cargo.toml").expect_err("path traversal is not served");
+    assert!(traversal.contains("unknown model file"), "clear reason: {traversal}");
+    let missing = model_bytes_at(
+        Ok(NativeOcrPaths {
+            models_dir: PathBuf::from("definitely/missing"),
+        }),
+        "vocab.json",
+    )
+    .expect_err("the directory does not exist");
+    assert!(missing.contains("models/comer/vocab.json"), "names the missing path: {missing}");
 }
 
 #[test]

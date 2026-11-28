@@ -34,6 +34,13 @@ else
   echo "No WINDOWS_CERTIFICATE_THUMBPRINT. Building an unsigned installer. Windows SmartScreen will warn."
 fi
 
+# The native pipeline ships the models as bundle resources, so the web bundle
+# must not carry a second copy: verify-packaged-dist.mjs checks the full dist
+# first, then strip-dist-models.mjs removes the three duplicated files before
+# `tauri build` embeds it. The frontend reads them back through
+# ocr_native_model_bytes when its fetch misses. A plain `tauri build` (no
+# native pipeline) skips the strip and keeps a self-contained web fallback.
+export MATHSCRAP_STRIP_DIST_MODELS=1
 npx tauri "${args[@]}"
 
 release=src-tauri/target/release

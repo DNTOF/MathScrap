@@ -48,7 +48,7 @@ pub mod ocr_paths;
 #[cfg(feature = "native-ocr")]
 pub mod ocr_native;
 #[cfg(feature = "native-ocr")]
-use ocr_native::{ocr_native_available, ocr_native_recognize};
+use ocr_native::{ocr_native_available, ocr_native_model_bytes, ocr_native_recognize};
 
 #[cfg(not(feature = "native-ocr"))]
 #[derive(serde::Serialize)]
@@ -64,7 +64,7 @@ fn ocr_native_available_stub() -> OcrNativeStatus {
 
 #[cfg(feature = "native-ocr")]
 macro_rules! native_handler {
-    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_recognize, ocr_native_available] };
+    ($($cmd:tt)*) => { tauri::generate_handler![$($cmd)*, ocr_native_recognize, ocr_native_model_bytes, ocr_native_available] };
 }
 #[cfg(not(feature = "native-ocr"))]
 macro_rules! native_handler {

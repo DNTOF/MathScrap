@@ -89,6 +89,23 @@ export async function recognizeNative(strokes: Stroke[]): Promise<OcrCandidate[]
   return out as OcrCandidate[]
 }
 
+/**
+ * One web-fallback model file, read from the shell's bundle resources by the
+ * `ocr_native_model_bytes` command — the very bytes the native pipeline loads.
+ * The Windows desktop build strips the web bundle's own copy of these files
+ * (scripts/strip-dist-models.mjs), so onnxruntime-web picks them up here when
+ * its fetch misses, and the package carries the weights once. Resolves null
+ * when there is no Tauri backend to ask; rejects with the backend's reason
+ * (which file, which path) when it cannot serve the request.
+ */
+export async function nativeModelBytes(file: string): Promise<ArrayBuffer | null> {
+  const invoke = tauriInvoke()
+  if (!invoke) return null
+  const raw = await invoke('ocr_native_model_bytes', { file })
+  if (!(raw instanceof ArrayBuffer)) throw new Error(`native OCR: ${file} did not come back as raw bytes`)
+  return raw
+}
+
 /** A native failure was handled by falling back; later strokes skip the native attempt. */
 export function noteNativeFailure(): void {
   if (!failed) {
