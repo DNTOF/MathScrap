@@ -17,12 +17,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(serde::Deserialize)]
-struct Dims {
-    height: usize,
-    width: usize,
-}
-
-#[derive(serde::Deserialize)]
 struct Expected {
     latex: String,
     conf: f64,
@@ -38,11 +32,6 @@ struct TextCand {
 struct Fixture {
     name: String,
     strokes: Vec<comer_native::preprocess::Stroke>,
-    dims: Dims,
-    #[serde(rename = "tensorSum")]
-    tensor_sum: f64,
-    #[serde(rename = "tensorAbsSum")]
-    tensor_abs_sum: f64,
     #[serde(rename = "maskSum")]
     mask_sum: f64,
     expected: Vec<Expected>,
@@ -81,16 +70,17 @@ fn engine_name() -> &'static str {
 }
 
 fn build_sessions(models: &Path, decoder_file: &str, pad_len: usize, pad: i64) -> Result<(Box<dyn Session>, Box<dyn Session>, Vec<(String, u128)>), Box<dyn Error>> {
+    // Which parameters matter switches with the engine feature; all are Copy,
+    // so one silence here keeps every feature combination warning-free.
+    let _ = (models, decoder_file, pad_len, pad);
     #[cfg(feature = "ort")]
     {
-        let _ = (pad_len, pad);
         let enc = comer_native::ort_engine::OrtSession::load(&models.join("encoder_int8.onnx"))?;
         let dec = comer_native::ort_engine::OrtSession::load(&models.join(decoder_file))?;
         Ok((Box::new(enc), Box::new(dec), Vec::new()))
     }
     #[cfg(all(feature = "tract", not(feature = "ort")))]
     {
-        let _ = decoder_file;
         let enc = comer_native::tract_engine::TractSession::load_encoder(&models.join("encoder_int8.onnx"));
         let dec = comer_native::tract_engine::TractSession::load_decoder(&models.join("decoder_int8.onnx"), pad_len, pad);
         Ok((Box::new(enc), Box::new(dec), Vec::new()))
@@ -235,7 +225,6 @@ fn run() -> Result<(), Box<dyn Error>> {
             tensor_diff = Some(diff);
             max_tensor_diff = max_tensor_diff.max(diff);
         }
-        let sum_diff = (image.tensor.iter().map(|&v| v as f64).sum::<f64>() - fixture.tensor_sum).abs();
         let mask_diff = (image.mask.iter().map(|&v| v as f64).sum::<f64>() - fixture.mask_sum).abs();
 
         if !is_ink_meaningful(&fixture.strokes) {

@@ -1,0 +1,43 @@
+# Line endings: every tracked text file is stored and checked out as LF on all
+# platforms. Without this, a Windows clone with core.autocrlf=true turned text
+# resources such as public/models/comer/vocab.json into CRLF, which failed the
+# sha256 pins in scripts/ocr-model-pins.json checked by scripts/ocr-real-smoke.ts
+# (see NATIVE-OCR-ROUND1.md).
+* text=auto eol=lf
+
+# Sources, configs and docs: text, always LF.
+*.rs   text eol=lf
+*.ts   text eol=lf
+*.tsx  text eol=lf
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.py   text eol=lf
+*.sh   text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.xml  text eol=lf
+*.html text eol=lf
+*.css  text eol=lf
+*.svg  text eol=lf
+*.md   text eol=lf
+*.txt  text eol=lf
+*.asc  text eol=lf
+
+# Extensionless text files (patterns match at any depth).
+LICENSE    text eol=lf
+NOTICE     text eol=lf
+.gitignore text eol=lf
+SHA256SUMS text eol=lf
+
+# Binaries: no conversion, byte-identical on checkout and add.
+*.onnx -text
+*.png  -text
+*.ico  -text
+*.icns -text
+*.wasm -text
+*.cer  -text
+*.zip  -text
+*.exe  -text
+*.dll  -text

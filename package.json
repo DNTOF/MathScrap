@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test:pack": "tsx scripts/pack-smoke.ts && tsx scripts/i18n-smoke.ts",
     "test:i18n": "tsx scripts/i18n-smoke.ts",
+    "test:ocr-resources": "node scripts/check-ocr-resources.mjs",
     "pack:web": "tsc -b && vite build && node scripts/verify-packaged-dist.mjs",
     "pack:desktop": "tauri build",
     "pack:windows": "bash scripts/package-windows.sh",
