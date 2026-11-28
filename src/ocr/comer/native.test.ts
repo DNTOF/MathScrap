@@ -5,13 +5,14 @@ import { afterEach, test } from 'node:test'
 import {
   _nativeOverride,
   _resetNativeRuntimeForTests,
+  nativeModelBytes,
   nativePreferred,
   noteNativeFailure,
   recognizeNative,
   OCR_NATIVE_PARAM,
   OCR_NATIVE_STORAGE_KEY,
 } from './native.ts'
-import { recognizeMath } from './web.ts'
+import { loadModelBytes, recognizeMath } from './web.ts'
 import type { Stroke } from '../../board/types.ts'
 
 const w = globalThis as Record<string, unknown>
@@ -24,6 +25,13 @@ function setBrowser(search: string | null, stored: string | null) {
   w.localStorage = stored === null ? undefined : { getItem: (k: string) => (k === OCR_NATIVE_STORAGE_KEY ? stored : null) }
 }
 
+// loadModelBytes talks to the network first; these tests decide per case what
+// the "web bundle" answers with.
+const realFetch = globalThis.fetch
+function stubFetch(handler: () => Promise<Response>) {
+  ;(globalThis as { fetch: typeof fetch }).fetch = handler
+}
+
 const formulaInk: Stroke[] = [
   { id: 's1', pts: [8, 10, 0.5, 20, 34, 0.5, 32, 12, 0.5, 34, 48, 0.5], color: '#000', width: 3, style: 'ink', createdAt: 0 },
   { id: 's2', pts: [50, 30, 0.5, 90, 32, 0.5], color: '#000', width: 3, style: 'ink', createdAt: 1 },
@@ -34,6 +42,7 @@ afterEach(() => {
   delete w.__TAURI__
   delete w.location
   delete w.localStorage
+  ;(globalThis as { fetch: typeof fetch }).fetch = realFetch
   _resetNativeRuntimeForTests()
 })
 
@@ -105,6 +114,7 @@ test('native failure falls back to the web runtime and stays there', async () =>
   let recognizeCalls = 0
   setTauri(async (cmd) => {
     if (cmd === 'ocr_native_available') return { available: true }
+    if (cmd === 'ocr_native_model_bytes') throw new Error('models/comer/encoder_int8.onnx: missing')
     recognizeCalls += 1
     throw new Error('native boom')
   })
@@ -128,4 +138,70 @@ test('an explicit opt-in retries native even after a failure', async () => {
   assert.equal(await nativePreferred(), true, 'forced mode honours the override')
   setBrowser('', '1')
   assert.equal(await nativePreferred(), true, 'the stored override forces it too')
+})
+
+test('nativeModelBytes: backend serves the resource, null without a shell, backend reason on failure', async () => {
+  const payload = new ArrayBuffer(8)
+  setTauri(async (cmd, args) => {
+    assert.equal(cmd, 'ocr_native_model_bytes')
+    assert.deepEqual(args, { file: 'vocab.json' })
+    return payload
+  })
+  assert.equal(await nativeModelBytes('vocab.json'), payload)
+
+  setTauri(undefined)
+  assert.equal(await nativeModelBytes('vocab.json'), null, 'no backend: the web bundle stays in charge')
+
+  setTauri(async () => {
+    throw new Error('models/comer/vocab.json: not found')
+  })
+  await assert.rejects(nativeModelBytes('vocab.json'), /models\/comer\/vocab\.json: not found/, 'the backend reason comes through')
+
+  setTauri(async () => 'not bytes')
+  await assert.rejects(nativeModelBytes('vocab.json'), /did not come back as raw bytes/)
+})
+
+test('web fallback model bytes: a working bundle fetch wins without touching the backend', async () => {
+  stubFetch(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }))
+  let invoked = 0
+  setTauri(async () => {
+    invoked += 1
+    return new ArrayBuffer(9)
+  })
+  const bytes = await loadModelBytes('http://bundle.invalid/models/comer/vocab.json', 'vocab.json')
+  assert.equal(bytes.byteLength, 3)
+  assert.equal(invoked, 0)
+})
+
+test('web fallback model bytes: a stripped bundle (404) reads the Tauri resource', async () => {
+  stubFetch(async () => new Response(null, { status: 404 }))
+  setTauri(async () => new ArrayBuffer(11))
+  const bytes = await loadModelBytes('http://bundle.invalid/models/comer/encoder_int8.onnx', 'encoder_int8.onnx')
+  assert.equal(bytes.byteLength, 11)
+})
+
+test('web fallback model bytes: a network error also falls through to the backend', async () => {
+  stubFetch(async () => {
+    throw new TypeError('fetch failed')
+  })
+  setTauri(async () => new ArrayBuffer(11))
+  const bytes = await loadModelBytes('http://bundle.invalid/models/comer/vocab.json', 'vocab.json')
+  assert.equal(bytes.byteLength, 11)
+})
+
+test('web fallback model bytes: no backend keeps the long-standing message', async () => {
+  stubFetch(async () => new Response(null, { status: 404 }))
+  setTauri(undefined)
+  await assert.rejects(loadModelBytes('http://bundle.invalid/models/comer/vocab.json', 'vocab.json'), /model files are missing/)
+})
+
+test('web fallback model bytes: a backend failure names the missing path', async () => {
+  stubFetch(async () => new Response(null, { status: 404 }))
+  setTauri(async () => {
+    throw new Error('models/comer/encoder_int8.onnx: not found in the bundle')
+  })
+  await assert.rejects(
+    loadModelBytes('http://bundle.invalid/models/comer/encoder_int8.onnx', 'encoder_int8.onnx'),
+    /models\/comer\/encoder_int8\.onnx: not found in the bundle/,
+  )
 })

@@ -19,6 +19,9 @@ const MODEL_DIR: &str = "models/comer";
 const ENCODER_ONNX: &str = "encoder_int8.onnx";
 const DECODER_ONNX: &str = "decoder_int8.onnx";
 const VOCAB_JSON: &str = "vocab.json";
+/// The three files tauri.windows.conf.json ships as bundle resources — what the
+/// native pipeline needs and all the model-bytes command is allowed to serve.
+const MODEL_FILES: [&str; 3] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON];
 
 #[derive(Deserialize)]
 pub struct NativePoint {
@@ -81,9 +84,9 @@ fn find_dir(dirs: &[PathBuf], rel: &str) -> Option<PathBuf> {
 }
 
 fn missing_piece(paths: &NativeOcrPaths) -> Option<String> {
-    for name in [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON] {
+    for name in MODEL_FILES {
         if !paths.models_dir.join(name).is_file() {
-            return Some(format!("models/comer/{name} not found"));
+            return Some(format!("{MODEL_DIR}/{name} not found"));
         }
     }
     None
@@ -150,4 +153,27 @@ pub fn ocr_native_recognize(app: tauri::AppHandle, strokes: Vec<NativeStroke>) -
 #[tauri::command]
 pub fn ocr_native_available(app: tauri::AppHandle) -> NativeOcrStatus {
     status_at(NativeOcrPaths::resolve(&app))
+}
+
+/// Core of the model-bytes command, shared with the integration test: explicit
+/// paths, no Tauri runtime needed. The allowlist keeps the command to the files
+/// tauri.windows.conf.json actually ships — no traversal, no arbitrary reads.
+pub fn model_bytes_at(paths: Result<NativeOcrPaths, String>, file: &str) -> Result<Vec<u8>, String> {
+    let paths = paths?;
+    let name = match file {
+        f if MODEL_FILES.contains(&f) => f,
+        _ => return Err(format!("unknown model file '{file}'; this command serves only the bundle resources {MODEL_FILES:?}")),
+    };
+    std::fs::read(paths.models_dir.join(name)).map_err(|e| format!("{MODEL_DIR}/{name}: {e}"))
+}
+
+/// Tauri command: the raw bytes of one bundled model file for the
+/// onnxruntime-web fallback. The Windows build strips the web bundle's own copy
+/// of these files (scripts/strip-dist-models.mjs) — there the fallback reads
+/// them from the very resources the native pipeline uses, so the package
+/// carries the weights once. Raw IPC: `Vec<u8>` as a JSON array would triple
+/// the payload; `ipc::Response` delivers the ArrayBuffer as-is.
+#[tauri::command]
+pub fn ocr_native_model_bytes(app: tauri::AppHandle, file: String) -> Result<tauri::ipc::Response, String> {
+    model_bytes_at(NativeOcrPaths::resolve(&app), &file).map(tauri::ipc::Response::new)
 }
