@@ -37,7 +37,7 @@ mod probe {
 
     const ROOT_ENV: &str = "MATHSCRAP_PACKAGED_DIR";
     const INNER_ENV: &str = "MATHSCRAP_LAYOUT_PROBE_INNER";
-    const MODEL_FILES: [&str; 3] = ["encoder_int8.onnx", "decoder_int8.onnx", "vocab.json"];
+    const MODEL_FILES: [&str; 5] = ["encoder_int8.onnx", "decoder_int8.onnx", "vocab.json", "encoder_w8f32.onnx", "decoder_w8f32.onnx"];
 
     pub fn run() {
         let root = match std::env::var_os(ROOT_ENV) {
@@ -102,7 +102,7 @@ mod probe {
             eprintln!("status FAILED: {:?}", status.reason);
             return 1;
         }
-        println!("status: available (all three model files found in the layout)");
+        println!("status: available (all model files found in the layout)");
 
         for name in MODEL_FILES {
             let served = match model_bytes_at(Ok(NativeOcrPaths { models_dir: paths.models_dir.clone() }), name) {
@@ -118,7 +118,7 @@ mod probe {
                 return 1;
             }
         }
-        println!("model_bytes: all three files round-trip byte-for-byte from the extracted resources");
+        println!("model_bytes: all five files round-trip byte-for-byte from the extracted resources");
         if model_bytes_at(Ok(NativeOcrPaths { models_dir: paths.models_dir.clone() }), "decoder_int8_compat.onnx").is_ok() {
             eprintln!("model_bytes FAILED: a non-bundle name was served (allowlist broken)");
             return 1;

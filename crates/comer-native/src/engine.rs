@@ -2,7 +2,8 @@
 //! preprocess → decode (beam 2) → tokens → latex/source → bind/sigma/agree.
 
 use crate::bind::bind_ink;
-use crate::decode::{decode_comer, Session, DecodeOptions};
+use crate::decode::{DecodeHit, Session};
+use crate::robust::{decode_robust, DecodeTrace, NoPrecise, PreciseSessions, RobustOptions};
 use crate::gate::looks_like_isolated_sigma;
 use crate::preprocess::{is_ink_meaningful, preprocess_strokes};
 use crate::repair::repair_latex;
@@ -64,7 +65,8 @@ pub fn agree_confidence(strokes: &[crate::preprocess::Stroke], text: &str, model
     capped
 }
 
-/// Stroke points → LaTeX candidates (full port of recognizeStrokes).
+/// Stroke points → LaTeX candidates (full port of recognizeStrokes): the
+/// plain fast path at `beam_width`, no low-confidence re-decode.
 pub fn recognize_strokes(
     strokes: &[crate::preprocess::Stroke],
     encoder: &mut dyn Session,
@@ -72,19 +74,32 @@ pub fn recognize_strokes(
     vocab: &Vocab,
     beam_width: usize,
 ) -> Result<Vec<OcrCandidate>, Box<dyn std::error::Error>> {
+    recognize_strokes_robust(strokes, encoder, decoder, &mut NoPrecise, vocab, &RobustOptions::fast_only(beam_width)).map(|(c, _)| c)
+}
+
+/// [`recognize_strokes`] with the low-confidence re-decode of
+/// [`crate::robust`]: precision fallback and a wider, validity-reranked beam.
+/// The trace says whether (and why) the re-decode ran.
+pub fn recognize_strokes_robust(
+    strokes: &[crate::preprocess::Stroke],
+    encoder: &mut dyn Session,
+    decoder: &mut dyn Session,
+    precise: &mut dyn PreciseSessions,
+    vocab: &Vocab,
+    opts: &RobustOptions,
+) -> Result<(Vec<OcrCandidate>, DecodeTrace), Box<dyn std::error::Error>> {
     if !is_ink_meaningful(strokes) {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), DecodeTrace::default()));
     }
     let image = preprocess_strokes(strokes);
     let pixel = crate::decode::Tensor { dims: vec![1, 1, image.height, image.width], data: crate::decode::TensorData::F32(image.tensor) };
     let mask = crate::decode::Tensor { dims: vec![1, image.height, image.width], data: crate::decode::TensorData::U8(image.mask) };
-    let hits = decode_comer(
-        encoder,
-        decoder,
-        &pixel,
-        &mask,
-        DecodeOptions { sos: vocab.special_tokens.sos, eos: vocab.special_tokens.eos, vocab_size: vocab.vocab_size, beam_width, max_steps: 40 },
-    )?;
+    let (hits, trace) = decode_robust(encoder, decoder, precise, &pixel, &mask, vocab, opts)?;
+    Ok((candidates_from_hits(strokes, hits, vocab), trace))
+}
+
+/// Decoder hits → ranked `{text, confidence, latex}` (bind/sigma/agree).
+pub fn candidates_from_hits(strokes: &[crate::preprocess::Stroke], hits: Vec<DecodeHit>, vocab: &Vocab) -> Vec<OcrCandidate> {
     let mut out: Vec<OcrCandidate> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for hit in hits {
@@ -118,7 +133,7 @@ pub fn recognize_strokes(
     let best = out.first().map(|c| c.confidence).unwrap_or(0.0);
     out.retain(|c| c.confidence >= best - 0.22);
     out.truncate(3);
-    Ok(out)
+    out
 }
 
 /// Approximate JS `localeCompare` for ASCII: primary = lowercase, secondary = raw char.

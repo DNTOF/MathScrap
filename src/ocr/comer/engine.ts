@@ -1,5 +1,6 @@
 import { bindInk, findOverArrow } from './bind.ts'
-import { decodeComer, type ComerSession, type ComerTensor } from './decode.ts'
+import type { ComerSession, ComerTensor } from './decode.ts'
+import { decodeRobust, fastOnly, type DecodeTrace, type PreciseSessions, type RobustOptions } from './robust.ts'
 import { looksLikeIsolatedSigma } from '../gate.ts'
 import { isInkMeaningful, preprocessStrokes, type InkStroke } from './preprocess.ts'
 import { repairIsolatedSigma } from './sigma.ts'
@@ -45,23 +46,38 @@ export function agreeConfidence(strokes: InkStroke[], text: string, model: numbe
 }
 
 /**
+ * Low-confidence re-decode for {@link recognizeStrokes} (see robust.ts):
+ * `options` defaults to the plain fast path, `precise` lazily supplies the
+ * higher-precision pair, `onTrace` reports whether the re-decode ran.
+ */
+export interface RobustRecognize {
+  options?: RobustOptions
+  precise?: PreciseSessions
+  onTrace?: (trace: DecodeTrace) => void
+}
+
+/**
  * Stroke points → LaTeX candidates.
  * `encoder` / `decoder` are the CoMER INT8 sessions. The web demo builds them
  * with onnxruntime-web; a native app builds them with ONNX Runtime and calls
- * this same function.
+ * this same function. Without `robust` this is the plain beam-`beamWidth`
+ * fast path; with it, weak reads are re-decoded (robust.ts).
  */
-export async function recognizeStrokes(strokes: InkStroke[], encoder: ComerSession, decoder: ComerSession, vocab: Vocab, beamWidth = 2): Promise<OcrCandidate[]> {
+export async function recognizeStrokes(
+  strokes: InkStroke[],
+  encoder: ComerSession,
+  decoder: ComerSession,
+  vocab: Vocab,
+  beamWidth = 2,
+  robust?: RobustRecognize,
+): Promise<OcrCandidate[]> {
   if (!isInkMeaningful(strokes)) return []
   const image = preprocessStrokes(strokes)
   const pixel: ComerTensor = { type: 'float32', data: image.tensor, dims: [1, 1, image.height, image.width] }
   const mask: ComerTensor = { type: 'bool', data: image.mask, dims: [1, image.maskHeight, image.maskWidth] }
-  const hits = await decodeComer(encoder, decoder, pixel, mask, {
-    sos: vocab.special_tokens.sos,
-    eos: vocab.special_tokens.eos,
-    vocabSize: vocab.vocab_size,
-    beamWidth,
-    maxSteps: 40,
-  })
+  const options = robust?.options ?? fastOnly(beamWidth)
+  const { hits, trace } = await decodeRobust(encoder, decoder, pixel, mask, vocab, options, robust?.precise)
+  robust?.onTrace?.(trace)
   const out: OcrCandidate[] = []
   const seen = new Set<string>()
   for (const hit of hits) {

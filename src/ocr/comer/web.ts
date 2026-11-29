@@ -2,6 +2,7 @@ import type { Stroke } from '../../board/types.ts'
 import { classifyInk } from '../gate.ts'
 import { recognizeStrokes, type OcrCandidate } from './engine.ts'
 import type { ComerSession, ComerTensor } from './decode.ts'
+import { ROBUST_DEFAULTS, type PreciseSessions } from './robust.ts'
 import { vocabFromJson, type Vocab } from './source.ts'
 import type { InkStroke } from './preprocess.ts'
 import { assetUrl } from '../../lib/asset.ts'
@@ -15,12 +16,18 @@ const DEC_FILE = 'decoder_int8.onnx'
 // onnxruntime-web 1.18 (non-SIMD fallback) has no Trilu kernel; same weights, Trilu-free causal mask.
 const DEC_COMPAT_FILE = 'decoder_int8_compat.onnx'
 const VOCAB_FILE = 'vocab.json'
+// Higher-precision pair for the low-confidence re-decode (robust.ts): same
+// uint8 weights, float activations. Fetched only when a weak read needs it.
+const PRECISE_ENC_FILE = 'encoder_w8f32.onnx'
+const PRECISE_DEC_FILE = 'decoder_w8f32.onnx'
 const ENC = assetUrl(`${COMER_DIR}/${ENC_FILE}`)
 const DEC = assetUrl(`${COMER_DIR}/${DEC_FILE}`)
 const DEC_COMPAT = assetUrl(`${COMER_DIR}/${DEC_COMPAT_FILE}`)
 const VOCAB_URL = assetUrl(`${COMER_DIR}/${VOCAB_FILE}`)
+const PRECISE_ENC = assetUrl(`${COMER_DIR}/${PRECISE_ENC_FILE}`)
+const PRECISE_DEC = assetUrl(`${COMER_DIR}/${PRECISE_DEC_FILE}`)
 
-let pending: Promise<{ encoder: ComerSession; decoder: ComerSession; vocab: Vocab }> | null = null
+let pending: Promise<{ encoder: ComerSession; decoder: ComerSession; vocab: Vocab; precise?: PreciseSessions }> | null = null
 let chain: Promise<unknown> = Promise.resolve()
 
 /**
@@ -35,7 +42,7 @@ let chain: Promise<unknown> = Promise.resolve()
 export function recognizeMath(strokes: Stroke[]): Promise<OcrCandidate[]> {
   const ink = toInk(strokes)
   if (!ink.length) return Promise.resolve([])
-  const run = () => load().then((ready) => recognizeStrokes(ink, ready.encoder, ready.decoder, ready.vocab, 2))
+  const run = () => load().then((ready) => recognizeStrokes(ink, ready.encoder, ready.decoder, ready.vocab, 2, { options: ROBUST_DEFAULTS, precise: ready.precise }))
   const job = chain.then(async () => {
     if (!(await gateAccepts(ink))) return []
     if (await nativePreferred()) {
@@ -133,7 +140,20 @@ async function loadSessions() {
   const [encoder, decoderSession] = sequential
     ? [await ort.InferenceSession.create(encBytes, opts), await ort.InferenceSession.create(decBytes, opts)]
     : await Promise.all([ort.InferenceSession.create(encBytes, opts), ort.InferenceSession.create(decBytes, opts)])
-  return { encoder: wrap(ort, encoder as never), decoder: wrap(ort, decoderSession as never), vocab }
+  // The compat runtime (1.18, no Trilu) cannot run the w8f32 decoder: its
+  // re-decode stays on the INT8 pair (wider beam + rerank only).
+  const precise = sequential ? undefined : lazyPrecise(ort, opts)
+  return { encoder: wrap(ort, encoder as never), decoder: wrap(ort, decoderSession as never), vocab, precise }
+}
+
+/** w8f32 pair, created on the first weak read; a failed load is remembered as "none". */
+function lazyPrecise(ort: Ort, opts: { executionProviders: 'wasm'[] }): PreciseSessions {
+  let pair: Promise<{ encoder: ComerSession; decoder: ComerSession } | null> | null = null
+  return () =>
+    (pair ??= Promise.all([loadModelBytes(PRECISE_ENC, PRECISE_ENC_FILE), loadModelBytes(PRECISE_DEC, PRECISE_DEC_FILE)])
+      .then(([encBytes, decBytes]) => Promise.all([ort.InferenceSession.create(encBytes, opts), ort.InferenceSession.create(decBytes, opts)]))
+      .then(([enc, dec]) => ({ encoder: wrap(ort, enc as never), decoder: wrap(ort, dec as never) }))
+      .catch(() => null))
 }
 
 function wrap(ort: Ort, session: { run: (feeds: Record<string, unknown>) => Promise<Record<string, { data: ArrayBufferView; dims: readonly number[]; dispose?: () => void }>> }): ComerSession {

@@ -20,7 +20,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
-const MODEL_NAMES = ['encoder_int8.onnx', 'decoder_int8.onnx', 'vocab.json']
+const MODEL_NAMES = ['encoder_int8.onnx', 'decoder_int8.onnx', 'vocab.json', 'encoder_w8f32.onnx', 'decoder_w8f32.onnx']
 
 let failures = 0
 const ok = (message) => console.log(`ok  ${message}`)

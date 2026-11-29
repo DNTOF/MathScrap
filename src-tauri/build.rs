@@ -27,7 +27,7 @@ fn stage_native_ocr() {
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let src = manifest.parent().expect("manifest has a parent").join("public/models/comer");
     let dest = profile_dir.join("models/comer");
-    for name in ["encoder_int8.onnx", "decoder_int8.onnx", "vocab.json"] {
+    for name in ["encoder_int8.onnx", "decoder_int8.onnx", "vocab.json", "encoder_w8f32.onnx", "decoder_w8f32.onnx"] {
         println!("cargo:rerun-if-changed={}", src.join(name).display());
         stale_copy(&src.join(name), &dest.join(name)).unwrap_or_else(|e| panic!("staging models/comer/{name}: {e}"));
     }

@@ -49,4 +49,4 @@ jobs:
       - name: cargo test (src-tauri, --features native-ocr; pulls the ort prebuilt, runs the 13-fixture parity)
         run: cargo test --manifest-path src-tauri/Cargo.toml --features native-ocr
       - name: ORT parity CLI over the 13 fixtures
-        run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json
+        run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json --policy int8

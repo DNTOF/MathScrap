@@ -23,7 +23,7 @@ jobs:
         # repo-root relative for all jobs.
         run: cargo test --manifest-path crates/comer-native/Cargo.toml
       - name: 13-fixture parity vs onnxruntime-web baseline
-        run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json
+        run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json --policy int8
 
   ios:
     runs-on: macos-14

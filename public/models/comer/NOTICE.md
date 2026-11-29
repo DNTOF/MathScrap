@@ -10,3 +10,9 @@ ONNX Runtime build should load.
 `ConstantOfShape`/`CumSum`/`Greater`, built by `scripts/make-compat-decoder.py`. Weights are unchanged.
 The non-SIMD onnxruntime-web 1.18 fallback (WebKit before iOS / iPadOS 16.4) loads it because that
 runtime has no `Trilu` kernel.
+
+`encoder_w8f32.onnx` / `decoder_w8f32.onnx` are the same two INT8 files rewritten by
+`scripts/make-w8f32-models.py`: every `DynamicQuantizeLinear` → `MatMulInteger`/`ConvInteger`
+chain becomes `DequantizeLinear(weight)` → float `MatMul`/`Conv`. The uint8 weights are the same
+bytes; only activation quantization is removed. The engine uses this pair for its low-confidence
+re-decode (`src/ocr/comer/robust.ts`, `crates/comer-native/src/robust.rs`).

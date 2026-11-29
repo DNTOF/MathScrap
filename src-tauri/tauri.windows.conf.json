@@ -7,7 +7,9 @@
     "resources": {
       "../public/models/comer/encoder_int8.onnx": "models/comer/encoder_int8.onnx",
       "../public/models/comer/decoder_int8.onnx": "models/comer/decoder_int8.onnx",
-      "../public/models/comer/vocab.json": "models/comer/vocab.json"
+      "../public/models/comer/vocab.json": "models/comer/vocab.json",
+      "../public/models/comer/encoder_w8f32.onnx": "models/comer/encoder_w8f32.onnx",
+      "../public/models/comer/decoder_w8f32.onnx": "models/comer/decoder_w8f32.onnx"
     }
   }
 }

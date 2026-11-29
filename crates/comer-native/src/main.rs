@@ -9,7 +9,8 @@
 //!      the app (round 3).
 
 use comer_native::decode::{Session, Tensor, TensorData};
-use comer_native::engine::recognize_strokes;
+use comer_native::engine::recognize_strokes_robust;
+use comer_native::robust::{decode_robust, LoadedPrecise, NoPrecise, PreciseSessions, RobustOptions};
 use comer_native::preprocess::{is_ink_meaningful, preprocess_strokes};
 use comer_native::source::Vocab;
 use std::error::Error;
@@ -75,7 +76,7 @@ fn build_sessions(models: &Path, decoder_file: &str, pad_len: usize, pad: i64) -
     let _ = (models, decoder_file, pad_len, pad);
     #[cfg(feature = "ort")]
     {
-        let enc = comer_native::ort_engine::OrtSession::load(&models.join("encoder_int8.onnx"))?;
+        let enc = comer_native::ort_engine::OrtSession::load(&models.join(arg_value("--encoder").unwrap_or_else(|| encoder_default().into())))?;
         let dec = comer_native::ort_engine::OrtSession::load(&models.join(decoder_file))?;
         Ok((Box::new(enc), Box::new(dec), Vec::new()))
     }
@@ -88,6 +89,39 @@ fn build_sessions(models: &Path, decoder_file: &str, pad_len: usize, pad: i64) -
     #[cfg(not(any(feature = "ort", feature = "tract")))]
     {
         Err("no engine feature enabled: build with --features ort or --features tract".into())
+    }
+}
+
+/// Decode policy for a parity / latency run (`--policy`, else `COMER_POLICY`):
+/// `int8` = the pre-fallback engine, `beam` = low-confidence re-decode on the
+/// INT8 pair only, `auto` (default) = re-decode on the w8f32 pair,
+/// `precise` = the w8f32 pair for every read, no re-decode.
+fn policy() -> String {
+    arg_value("--policy").or_else(|| std::env::var("COMER_POLICY").ok()).unwrap_or_else(|| "auto".into())
+}
+
+fn encoder_default() -> &'static str {
+    if policy() == "precise" { "encoder_w8f32.onnx" } else { "encoder_int8.onnx" }
+}
+
+fn decoder_default() -> &'static str {
+    if policy() == "precise" { "decoder_w8f32.onnx" } else { "decoder_int8.onnx" }
+}
+
+/// The w8f32 pair for `auto`; a missing file is an error here — the CLI
+/// measures the fallback, it must not silently measure something else.
+fn load_precise(models: &Path) -> Result<Box<dyn PreciseSessions>, Box<dyn Error>> {
+    let _ = models;
+    #[cfg(feature = "ort")]
+    {
+        let encoder = comer_native::ort_engine::OrtSession::load(&models.join("encoder_w8f32.onnx"))?;
+        let decoder = comer_native::ort_engine::OrtSession::load(&models.join("decoder_w8f32.onnx"))?;
+        Ok(Box::new(LoadedPrecise { encoder: Box::new(encoder), decoder: Box::new(decoder) }))
+    }
+    #[cfg(not(feature = "ort"))]
+    {
+        let _ = std::marker::PhantomData::<LoadedPrecise>;
+        Ok(Box::new(NoPrecise))
     }
 }
 
@@ -178,7 +212,11 @@ fn dump_beam(name: &str, prefix: String) -> Result<(), Box<dyn Error>> {
 fn run() -> Result<(), Box<dyn Error>> {
     let models = PathBuf::from(arg_value("--models").unwrap_or_else(|| "public/models/comer".into()));
     let fixtures_path = PathBuf::from(arg_value("--fixtures").unwrap_or_else(|| "crates/comer-native/fixtures/fixtures.json".into()));
-    let decoder_file = arg_value("--decoder").unwrap_or_else(|| "decoder_int8.onnx".into());
+    let decoder_file = arg_value("--decoder").unwrap_or_else(|| decoder_default().into());
+    let policy = policy();
+    if !["int8", "beam", "auto", "precise"].contains(&policy.as_str()) {
+        return Err(format!("unknown policy {policy:?} (int8 | beam | auto | precise)").into());
+    }
     let filter = arg_value("--filter");
     let repeat: usize = arg_value("--repeat").and_then(|v| v.parse().ok()).unwrap_or(1);
 
@@ -192,6 +230,13 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let pad_len = 40 + 1; // maxSteps + 1 (tract's padded decoder plan length)
     let (mut encoder, mut decoder, compile_log) = build_sessions(&models, &decoder_file, pad_len, vocab.special_tokens.pad)?;
+    let mut precise: Box<dyn PreciseSessions> = if policy == "auto" { load_precise(&models)? } else { Box::new(NoPrecise) };
+    let robust = if policy == "int8" || policy == "precise" { RobustOptions::fast_only(2) } else { RobustOptions::default() };
+    println!("policy: {policy} (beam {} / fallback beam {}, low < {}, gap < {}, re-decode {})", robust.beam_width, robust.fallback_beam_width, robust.low_confidence, robust.min_gap, if robust.enabled { "on" } else { "off" });
+    let mut fallbacks = 0usize;
+    let mut fallbacks_precise = 0usize;
+    let mut reasons: std::collections::BTreeMap<&'static str, usize> = Default::default();
+    let mut meaningful = 0usize;
 
     let mut pass = 0usize;
     let mut fail = 0usize;
@@ -243,20 +288,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             let _ = encoder.as_mut().run(vec![("pixel_values", pixel.clone()), ("pixel_mask", mask.clone())])?;
             t.elapsed().as_secs_f64() * 1000.0
         };
-        let opts = comer_native::decode::DecodeOptions {
-            sos: vocab.special_tokens.sos,
-            eos: vocab.special_tokens.eos,
-            vocab_size: vocab.vocab_size,
-            beam_width: beam,
-            max_steps: 40,
-        };
-        let hits = comer_native::decode::decode_comer(encoder.as_mut(), decoder.as_mut(), &pixel, &mask, opts)?;
+        let _ = beam;
+        let (hits, trace) = decode_robust(encoder.as_mut(), decoder.as_mut(), precise.as_mut(), &pixel, &mask, &vocab, &robust)?;
         let first = t1.elapsed();
         let mut min_repeat = first;
         let mut total_repeat = first;
         for _ in 1..repeat.max(1) {
             let t = Instant::now();
-            let _ = comer_native::decode::decode_comer(encoder.as_mut(), decoder.as_mut(), &pixel, &mask, opts)?;
+            let _ = decode_robust(encoder.as_mut(), decoder.as_mut(), precise.as_mut(), &pixel, &mask, &vocab, &robust)?;
             let e = t.elapsed();
             min_repeat = min_repeat.min(e);
             total_repeat += e;
@@ -282,7 +321,18 @@ fn run() -> Result<(), Box<dyn Error>> {
 
         // full-text surface (round 3): bind/sigma/repair/agree in Rust
         let text_t = Instant::now();
-        let cands = recognize_strokes(&fixture.strokes, encoder.as_mut(), decoder.as_mut(), &vocab, beam)?;
+        let (cands, _) = recognize_strokes_robust(&fixture.strokes, encoder.as_mut(), decoder.as_mut(), precise.as_mut(), &vocab, &robust)?;
+        meaningful += 1;
+        if trace.fallback {
+            fallbacks += 1;
+            if trace.precise {
+                fallbacks_precise += 1;
+            }
+            if let Some(r) = trace.reason {
+                *reasons.entry(r.as_str()).or_default() += 1;
+            }
+        }
+        let fb = trace.reason.map(|r| if trace.precise { format!("{}+w8f32", r.as_str()) } else { r.as_str().to_string() }).unwrap_or_else(|| "-".into());
         let text_ms = text_t.elapsed().as_secs_f64() * 1000.0;
         let top1_text_ok = cands
             .first()
@@ -317,7 +367,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         preprocess_us.push(preprocess_micros);
         let parity = tensor_diff.map(|d| format!("{d:.2e}")).unwrap_or_else(|| "n/a".into());
         println!(
-            "{:<12} W={:<4} parity={:<8} latex={} confΔ={:.2e} text={} textΔ={:.2e} fullT={:.1}ms infer 1st={:>7.1}ms rep(min)={:>7.1}ms enc={enc_ms_here:.1}ms pre={}µs",
+            "{:<12} W={:<4} parity={:<8} latex={} confΔ={:.2e} text={} textΔ={:.2e} fullT={:.1}ms infer 1st={:>7.1}ms rep(min)={:>7.1}ms enc={enc_ms_here:.1}ms pre={}µs fb={}",
             fixture.name,
             image.width,
             parity,
@@ -328,7 +378,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             text_ms,
             first.as_secs_f64() * 1000.0,
             min_repeat.as_secs_f64() * 1000.0,
-            preprocess_micros
+            preprocess_micros,
+            fb
         );
         if !latex_ok || !top1_text_ok {
             let got: Vec<String> = rows.iter().map(|(l, c)| format!("\"{l}\" ({c:.3})")).collect();
@@ -353,6 +404,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         min_of(&infer_repeat_min),
         enc_ms.iter().sum::<f64>() / enc_ms.len().max(1) as f64
     );
+    let mut lat: Vec<f64> = infer_repeat_min.iter().map(|d| d.as_secs_f64() * 1000.0).collect();
+    lat.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+    let pct = |q: f64| if lat.is_empty() { 0.0 } else { lat[((q * lat.len() as f64).ceil() as usize).clamp(1, lat.len()) - 1] };
+    println!("  decode latency (per fixture, repeat min): median={:.1}ms p95={:.1}ms max={:.1}ms", pct(0.5), pct(0.95), lat.last().copied().unwrap_or(0.0));
+    println!("fallback: {fallbacks}/{meaningful} re-decoded ({fallbacks_precise} on w8f32) reasons={reasons:?}");
     if !compile_log.is_empty() {
         println!("tract plan compile times:");
         for (key, ms) in &compile_log {

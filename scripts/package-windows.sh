@@ -70,7 +70,7 @@ for file in "$release"/bundle/nsis/*-setup.exe "$release"/mathscrap.exe; do
     rm -rf "$stage"
     mkdir -p "$stage/models/comer"
     cp "$file" "$stage/mathscrap.exe"
-    cp public/models/comer/encoder_int8.onnx public/models/comer/decoder_int8.onnx public/models/comer/vocab.json "$stage/models/comer/"
+    cp public/models/comer/encoder_int8.onnx public/models/comer/decoder_int8.onnx public/models/comer/vocab.json public/models/comer/encoder_w8f32.onnx public/models/comer/decoder_w8f32.onnx "$stage/models/comer/"
     powershell.exe -NoProfile -Command "Compress-Archive -Force -Path '$(cygpath -w "$stage")\*' -DestinationPath '$(cygpath -w "$dest")'" > /dev/null
     rm -rf "$stage"
   fi

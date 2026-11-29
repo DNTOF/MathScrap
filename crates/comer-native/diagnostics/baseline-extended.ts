@@ -19,7 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ComerTensor } from '../../../src/ocr/comer/decode.ts'
-import { decodeComer } from '../../../src/ocr/comer/decode.ts'
+import { decodeRobust, fastOnly, ROBUST_DEFAULTS } from '../../../src/ocr/comer/robust.ts'
 import { recognizeStrokes } from '../../../src/ocr/comer/engine.ts'
 import { isInkMeaningful, preprocessStrokes, type InkStroke } from '../../../src/ocr/comer/preprocess.ts'
 import {
@@ -79,8 +79,22 @@ function wrap(session: { run: (feeds: Record<string, unknown>) => Promise<Record
   }
 }
 
-const encoder = wrap(await ort.InferenceSession.create(readFileSync('public/models/comer/encoder_int8.onnx'), opts))
-const decoder = wrap(await ort.InferenceSession.create(readFileSync('public/models/comer/decoder_int8.onnx'), opts))
+/**
+ * Decode policy, shared with the Rust CLI through COMER_POLICY: `int8` = the
+ * pre-fallback engine, `beam` = low-confidence re-decode on the INT8 pair,
+ * `auto` (default) = re-decode on the w8f32 pair, `precise` = the w8f32 pair
+ * for every read, no re-decode.
+ */
+const POLICY = process.env.COMER_POLICY ?? 'auto'
+if (!['int8', 'beam', 'auto', 'precise'].includes(POLICY)) throw new Error(`unknown COMER_POLICY ${POLICY}`)
+const session = async (file: string) => wrap(await ort.InferenceSession.create(readFileSync(`public/models/comer/${file}`), opts))
+const encoder = await session(POLICY === 'precise' ? 'encoder_w8f32.onnx' : 'encoder_int8.onnx')
+const decoder = await session(POLICY === 'precise' ? 'decoder_w8f32.onnx' : 'decoder_int8.onnx')
+const precisePair = POLICY === 'auto' ? { encoder: await session('encoder_w8f32.onnx'), decoder: await session('decoder_w8f32.onnx') } : null
+const precise = precisePair ? () => Promise.resolve(precisePair) : undefined
+const robust = POLICY === 'int8' || POLICY === 'precise' ? fastOnly(2) : ROBUST_DEFAULTS
+console.log(`policy: ${POLICY} (re-decode ${robust.enabled ? 'on' : 'off'}${precise ? ', w8f32 pair' : ''})`)
+let fallbacks = 0
 
 // --- geometry helpers -------------------------------------------------------
 
@@ -358,24 +372,28 @@ for (const sample of samples) {
     continue
   }
 
-  const hits = await decodeComer(
+  const { hits, trace } = await decodeRobust(
     encoder,
     decoder,
     { type: 'float32', data: image.tensor, dims: [1, 1, image.height, image.width] },
     { type: 'bool', data: image.mask, dims: [1, image.maskHeight, image.maskWidth] },
-    { sos: vocab.special_tokens.sos, eos: vocab.special_tokens.eos, vocabSize: vocab.vocab_size, beamWidth: 2, maxSteps: 40 },
+    vocab,
+    robust,
+    precise,
   )
+  if (trace.fallback) fallbacks++
   fixture.expected = hits.map((h) => ({
     latex: decodeTokens(h.ids, vocab).join(' '),
     conf: Math.exp(h.logProb / Math.max(1, h.ids.length)),
   }))
-  const cands = await recognizeStrokes(sample.strokes, encoder, decoder, vocab, 2)
+  const cands = await recognizeStrokes(sample.strokes, encoder, decoder, vocab, 2, { options: robust, precise })
   fixture.text = cands.map((c) => ({ text: c.text, confidence: c.confidence }))
   const top = fixture.expected[0] as { latex: string; conf: number } | undefined
   console.log(
     `${sample.name.padEnd(30)} dims=${image.width}x${image.height}`,
     `latex="${top?.latex ?? ''}" (${top?.conf?.toFixed(3) ?? '-'})`,
     `text="${(fixture.text[0] as { text: string })?.text ?? ''}"`,
+    trace.fallback ? `fb=${trace.reason}${trace.precise ? '+w8f32' : ''}` : '',
   )
   fixtures.push(fixture)
 }
@@ -387,4 +405,5 @@ writeFileSync(
   JSON.stringify({ runtime: `onnxruntime-web ${ort.env.versions?.web ?? '?'}`, vocabSize: vocab.vocab_size, nonMeaningful, fixtures }, null, 1),
 )
 const meaningfulCount = fixtures.length - nonMeaningful.length
+console.log(`baseline re-decoded ${fallbacks}/${fixtures.length - nonMeaningful.length} meaningful samples (policy ${POLICY})`)
 console.log(`wrote ${fixtures.length} fixtures (${meaningfulCount} meaningful + ${nonMeaningful.length} skipped by design) → ${outFile}`)

@@ -15,13 +15,21 @@ use std::path::PathBuf;
 pub(crate) const ENCODER_ONNX: &str = "encoder_int8.onnx";
 pub(crate) const DECODER_ONNX: &str = "decoder_int8.onnx";
 pub(crate) const VOCAB_JSON: &str = "vocab.json";
+/// Higher-precision pair for the low-confidence re-decode (weight-only INT8,
+/// float activations; scripts/make-w8f32-models.py). Optional: without them
+/// the re-decode runs on the INT8 pair.
+pub(crate) const PRECISE_ENCODER_ONNX: &str = "encoder_w8f32.onnx";
+pub(crate) const PRECISE_DECODER_ONNX: &str = "decoder_w8f32.onnx";
 
 pub(crate) const MODEL_DIR: &str = "models/comer";
 
-/// The three files tauri.windows.conf.json ships as bundle resources — what
-/// the native pipeline needs and all the model-bytes command is allowed to
-/// serve.
-pub(crate) const MODEL_FILES: [&str; 3] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON];
+/// The three files the native pipeline cannot start without.
+pub(crate) const REQUIRED_FILES: [&str; 3] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON];
+
+/// Everything tauri.windows.conf.json ships as bundle resources — the
+/// required three plus the optional higher-precision pair — and all the
+/// model-bytes command is allowed to serve.
+pub(crate) const MODEL_FILES: [&str; 5] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON, PRECISE_ENCODER_ONNX, PRECISE_DECODER_ONNX];
 
 /// Command answer for `ocr_native_available`: `available` mirrors whether the
 /// pipeline could start from here, `reason` names the missing piece when it
@@ -61,7 +69,7 @@ fn find_dir(dirs: &[PathBuf], rel: &str) -> Option<PathBuf> {
 }
 
 fn missing_piece(paths: &NativeOcrPaths) -> Option<String> {
-    for name in MODEL_FILES {
+    for name in REQUIRED_FILES {
         if !paths.models_dir.join(name).is_file() {
             return Some(format!("{MODEL_DIR}/{name} not found"));
         }

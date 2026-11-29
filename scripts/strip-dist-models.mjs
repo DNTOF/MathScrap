@@ -26,7 +26,7 @@ if (process.env.MATHSCRAP_STRIP_DIST_MODELS !== '1') {
 }
 
 const dir = path.join(process.cwd(), 'dist', 'models', 'comer')
-const files = ['encoder_int8.onnx', 'decoder_int8.onnx', 'vocab.json', 'decoder_int8_compat.onnx']
+const files = ['encoder_int8.onnx', 'decoder_int8.onnx', 'vocab.json', 'decoder_int8_compat.onnx', 'encoder_w8f32.onnx', 'decoder_w8f32.onnx']
 let removed = 0
 for (const name of files) {
   const file = path.join(dir, name)

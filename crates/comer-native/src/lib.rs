@@ -10,6 +10,7 @@ pub mod engine;
 pub mod gate;
 pub mod preprocess;
 pub mod repair;
+pub mod robust;
 pub mod sigma;
 pub mod source;
 

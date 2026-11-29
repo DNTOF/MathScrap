@@ -7,8 +7,10 @@
 //! `ocr_native_available` answers false and the frontend quietly stays on
 //! onnxruntime-web; the command never brings the app down.
 
-use crate::ocr_paths::{candidate_roots, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, DECODER_ONNX, ENCODER_ONNX, MODEL_DIR, MODEL_FILES, VOCAB_JSON};
-use comer_native::engine::{recognize_strokes, OcrCandidate};
+use crate::ocr_paths::{candidate_roots, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, DECODER_ONNX, ENCODER_ONNX, MODEL_DIR, MODEL_FILES, PRECISE_DECODER_ONNX, PRECISE_ENCODER_ONNX, VOCAB_JSON};
+use comer_native::decode::Session;
+use comer_native::engine::{recognize_strokes_robust, OcrCandidate};
+use comer_native::robust::{PreciseSessions, RobustOptions};
 use comer_native::preprocess::{Point, Stroke};
 use comer_native::source::Vocab;
 use serde::{Deserialize, Serialize};
@@ -62,9 +64,71 @@ fn current_exe_dir() -> Option<PathBuf> {
 }
 
 struct Pipeline {
-    encoder: Box<dyn comer_native::decode::Session>,
-    decoder: Box<dyn comer_native::decode::Session>,
+    encoder: Box<dyn Session>,
+    decoder: Box<dyn Session>,
     vocab: Vocab,
+    precise: LazyPrecise,
+    robust: RobustOptions,
+}
+
+/// Decode precision policy, `MATHSCRAP_OCR_PRECISION`:
+/// - `auto` (default): INT8 fast path; weak / near-tie / malformed reads are
+///   re-decoded with a wider, validity-reranked beam on the w8f32 pair
+///   (loaded on first need; the INT8 pair when it is missing);
+/// - `beam`: the same re-decode, INT8 pair only;
+/// - `precise`: the w8f32 pair for every read (INT8 when missing), no re-decode;
+/// - `int8`: the pre-fallback engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Precision {
+    Auto,
+    Beam,
+    Precise,
+    Int8,
+}
+
+impl Precision {
+    pub fn parse(raw: Option<&str>) -> Precision {
+        match raw.map(str::trim) {
+            Some("beam") => Precision::Beam,
+            Some("precise") => Precision::Precise,
+            Some("int8") => Precision::Int8,
+            _ => Precision::Auto,
+        }
+    }
+
+    fn from_env() -> Precision {
+        Precision::parse(std::env::var("MATHSCRAP_OCR_PRECISION").ok().as_deref())
+    }
+}
+
+/// The w8f32 pair, loaded at the first read that needs it. A missing or
+/// unloadable pair is remembered: the re-decode then stays on the INT8 pair
+/// and nothing is retried per read.
+struct LazyPrecise {
+    dir: Option<std::path::PathBuf>,
+    loaded: Option<(Box<dyn Session>, Box<dyn Session>)>,
+}
+
+impl LazyPrecise {
+    fn load(dir: &Path) -> Option<(Box<dyn Session>, Box<dyn Session>)> {
+        let enc = dir.join(PRECISE_ENCODER_ONNX);
+        let dec = dir.join(PRECISE_DECODER_ONNX);
+        if !enc.is_file() || !dec.is_file() {
+            return None;
+        }
+        let encoder = comer_native::ort_engine::OrtSession::load(&enc).ok()?;
+        let decoder = comer_native::ort_engine::OrtSession::load(&dec).ok()?;
+        Some((Box::new(encoder), Box::new(decoder)))
+    }
+}
+
+impl PreciseSessions for LazyPrecise {
+    fn sessions(&mut self) -> Option<(&mut dyn Session, &mut dyn Session)> {
+        if let Some(dir) = self.dir.take() {
+            self.loaded = LazyPrecise::load(&dir);
+        }
+        self.loaded.as_mut().map(|(e, d)| (e.as_mut() as &mut dyn Session, d.as_mut() as &mut dyn Session))
+    }
 }
 
 fn pipeline(paths: &NativeOcrPaths) -> Result<&'static Mutex<Pipeline>, String> {
@@ -76,11 +140,20 @@ fn pipeline(paths: &NativeOcrPaths) -> Result<&'static Mutex<Pipeline>, String> 
 }
 
 fn init_pipeline(paths: &NativeOcrPaths) -> Result<Mutex<Pipeline>, String> {
-    let encoder = comer_native::ort_engine::OrtSession::load(&paths.models_dir.join(ENCODER_ONNX)).map_err(|e| format!("encoder load: {e}"))?;
-    let decoder = comer_native::ort_engine::OrtSession::load(&paths.models_dir.join(DECODER_ONNX)).map_err(|e| format!("decoder load: {e}"))?;
+    let precision = Precision::from_env();
+    let dir = &paths.models_dir;
+    let precise_primary = precision == Precision::Precise && dir.join(PRECISE_ENCODER_ONNX).is_file() && dir.join(PRECISE_DECODER_ONNX).is_file();
+    let (enc_file, dec_file) = if precise_primary { (PRECISE_ENCODER_ONNX, PRECISE_DECODER_ONNX) } else { (ENCODER_ONNX, DECODER_ONNX) };
+    let encoder = comer_native::ort_engine::OrtSession::load(&dir.join(enc_file)).map_err(|e| format!("encoder load: {e}"))?;
+    let decoder = comer_native::ort_engine::OrtSession::load(&dir.join(dec_file)).map_err(|e| format!("decoder load: {e}"))?;
     let raw = std::fs::read_to_string(paths.models_dir.join(VOCAB_JSON)).map_err(|e| format!("vocab: {e}"))?;
     let vocab = Vocab::from_json_str(&raw).map_err(|e| format!("vocab: {e}"))?;
-    Ok(Mutex::new(Pipeline { encoder: Box::new(encoder), decoder: Box::new(decoder), vocab }))
+    let robust = match precision {
+        Precision::Auto | Precision::Beam => RobustOptions::default(),
+        Precision::Precise | Precision::Int8 => RobustOptions::fast_only(2),
+    };
+    let precise = LazyPrecise { dir: (precision == Precision::Auto).then(|| dir.clone()), loaded: None };
+    Ok(Mutex::new(Pipeline { encoder: Box::new(encoder), decoder: Box::new(decoder), vocab, precise, robust }))
 }
 
 /// Core of the command, shared with the integration test: explicit paths, no
@@ -89,8 +162,9 @@ pub fn recognize_at(paths: Result<NativeOcrPaths, String>, strokes: Vec<NativeSt
     let guard = pipeline(&paths?)?;
     let mut pipeline = guard.lock().map_err(|_| "pipeline poisoned")?;
     let ink: Vec<Stroke> = strokes.iter().map(|s| Stroke::from(s)).collect();
-    let Pipeline { encoder, decoder, vocab } = &mut *pipeline;
-    let cands: Vec<OcrCandidate> = recognize_strokes(&ink, encoder.as_mut(), decoder.as_mut(), vocab, 2).map_err(|e| format!("recognize: {e}"))?;
+    let Pipeline { encoder, decoder, vocab, precise, robust } = &mut *pipeline;
+    let (cands, _trace): (Vec<OcrCandidate>, _) =
+        recognize_strokes_robust(&ink, encoder.as_mut(), decoder.as_mut(), precise, vocab, robust).map_err(|e| format!("recognize: {e}"))?;
     Ok(cands
         .into_iter()
         .map(|c| NativeCandidate { text: c.text, confidence: c.confidence, latex: c.latex })
@@ -133,4 +207,19 @@ pub fn model_bytes_at(paths: Result<NativeOcrPaths, String>, file: &str) -> Resu
 #[tauri::command]
 pub fn ocr_native_model_bytes(app: tauri::AppHandle, file: String) -> Result<tauri::ipc::Response, String> {
     model_bytes_at(NativeOcrPaths::resolve(&app), &file).map(tauri::ipc::Response::new)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Precision;
+
+    #[test]
+    fn precision_policy_parses_with_auto_default() {
+        assert_eq!(Precision::parse(None), Precision::Auto);
+        assert_eq!(Precision::parse(Some("")), Precision::Auto);
+        assert_eq!(Precision::parse(Some("bogus")), Precision::Auto);
+        assert_eq!(Precision::parse(Some("int8")), Precision::Int8);
+        assert_eq!(Precision::parse(Some(" beam ")), Precision::Beam);
+        assert_eq!(Precision::parse(Some("precise")), Precision::Precise);
+    }
 }
