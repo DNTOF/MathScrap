@@ -56,15 +56,15 @@ fn arg_value(name: &str) -> Option<String> {
 }
 
 fn engine_name() -> &'static str {
-    #[cfg(feature = "ort")]
+    #[cfg(any(feature = "ort", feature = "ort-dynamic"))]
     {
         "ort (ONNX Runtime native)"
     }
-    #[cfg(all(feature = "tract", not(feature = "ort")))]
+    #[cfg(all(feature = "tract", not(any(feature = "ort", feature = "ort-dynamic"))))]
     {
         "tract-onnx"
     }
-    #[cfg(not(any(feature = "ort", feature = "tract")))]
+    #[cfg(not(any(feature = "ort", feature = "ort-dynamic", feature = "tract")))]
     {
         "none"
     }
@@ -74,21 +74,22 @@ fn build_sessions(models: &Path, decoder_file: &str, pad_len: usize, pad: i64) -
     // Which parameters matter switches with the engine feature; all are Copy,
     // so one silence here keeps every feature combination warning-free.
     let _ = (models, decoder_file, pad_len, pad);
-    #[cfg(feature = "ort")]
+    #[cfg(any(feature = "ort", feature = "ort-dynamic"))]
     {
+        comer_native::ort_engine::ensure_runtime_loaded(&[models.to_path_buf()]);
         let enc = comer_native::ort_engine::OrtSession::load(&models.join(arg_value("--encoder").unwrap_or_else(|| encoder_default().into())))?;
         let dec = comer_native::ort_engine::OrtSession::load(&models.join(decoder_file))?;
         Ok((Box::new(enc), Box::new(dec), Vec::new()))
     }
-    #[cfg(all(feature = "tract", not(feature = "ort")))]
+    #[cfg(all(feature = "tract", not(any(feature = "ort", feature = "ort-dynamic"))))]
     {
         let enc = comer_native::tract_engine::TractSession::load_encoder(&models.join("encoder_int8.onnx"));
         let dec = comer_native::tract_engine::TractSession::load_decoder(&models.join("decoder_int8.onnx"), pad_len, pad);
         Ok((Box::new(enc), Box::new(dec), Vec::new()))
     }
-    #[cfg(not(any(feature = "ort", feature = "tract")))]
+    #[cfg(not(any(feature = "ort", feature = "ort-dynamic", feature = "tract")))]
     {
-        Err("no engine feature enabled: build with --features ort or --features tract".into())
+        Err("no engine feature enabled: build with --features ort, --features ort-dynamic, or --features tract".into())
     }
 }
 
@@ -100,7 +101,7 @@ fn policy() -> String {
     arg_value("--policy").or_else(|| std::env::var("COMER_POLICY").ok()).unwrap_or_else(|| "auto".into())
 }
 
-#[cfg(feature = "ort")]
+#[cfg(any(feature = "ort", feature = "ort-dynamic"))]
 fn encoder_default() -> &'static str {
     if policy() == "precise" { "encoder_w8f32.onnx" } else { "encoder_int8.onnx" }
 }
@@ -113,13 +114,13 @@ fn decoder_default() -> &'static str {
 /// measures the fallback, it must not silently measure something else.
 fn load_precise(models: &Path) -> Result<Box<dyn PreciseSessions>, Box<dyn Error>> {
     let _ = models;
-    #[cfg(feature = "ort")]
+    #[cfg(any(feature = "ort", feature = "ort-dynamic"))]
     {
         let encoder = comer_native::ort_engine::OrtSession::load(&models.join("encoder_w8f32.onnx"))?;
         let decoder = comer_native::ort_engine::OrtSession::load(&models.join("decoder_w8f32.onnx"))?;
         Ok(Box::new(LoadedPrecise { encoder: Box::new(encoder), decoder: Box::new(decoder) }))
     }
-    #[cfg(not(feature = "ort"))]
+    #[cfg(not(any(feature = "ort", feature = "ort-dynamic")))]
     {
         let _ = std::marker::PhantomData::<LoadedPrecise>;
         Ok(Box::new(NoPrecise))

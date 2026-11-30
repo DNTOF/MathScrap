@@ -21,9 +21,18 @@ default = []
 #   cargo run -p comer-native --features tract -- --models ../../public/models/comer --fixtures fixtures/fixtures.json
 #   cargo run -p comer-native --features ort   -- --models ../../public/models/comer --fixtures fixtures/fixtures.json
 tract = ["dep:tract-onnx"]
-ort = ["dep:ort"]
-# forward ort's runtime-dylib mode for mobile builds (Android: AAR's libonnxruntime.so)
+# Desktop ORT: static prebuilt via pyke's download-binaries (Linux, macOS, Windows).
+ort = ["dep:ort", "ort/download-binaries", "ort/copy-dylibs"]
+# Mobile/custom ORT dynamic-library mode (Android AAR libonnxruntime.so):
+# enables ort + load-dynamic without download-binaries so targets absent from
+# pyke's dist table (e.g. aarch64-linux-android) build without ORT_SKIP_DOWNLOAD.
+ort-dynamic = ["dep:ort", "load-dynamic"]
+# Forward ort's runtime-dylib mode (also composable with `--features ort,load-dynamic`
+# when ORT_LIB_LOCATION or ORT_SKIP_DOWNLOAD=1 is set).
 load-dynamic = ["ort?/load-dynamic"]
+# Opt-in Apple CoreML execution provider. ort 2.0.0-rc.10's darwin `none` prebuilt
+# already includes CoreML support (zero extra downloads); falls back to CPU EP.
+coreml = ["ort?/coreml"]
 
 [dependencies]
 regex = "1"
@@ -44,7 +53,7 @@ features = ["multithread-mm"]
 version = "=2.0.0-rc.10"
 optional = true
 default-features = false
-features = ["std", "download-binaries", "copy-dylibs"]
+features = ["std"]
 
 [profile.dev.package."*"]
 opt-level = 2

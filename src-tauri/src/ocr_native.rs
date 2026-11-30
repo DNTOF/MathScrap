@@ -1,10 +1,12 @@
 //! Native OCR command for the Tauri shell.
 //!
 //! Compiled only with the `native-ocr` cargo feature (Windows packaging turns
-//! it on). ONNX Runtime is statically linked by ort's Windows prebuilt — there
-//! is no runtime library to ship or go missing. The INT8 models are bundle
-//! resources resolved by path at first use, and anything missing means
-//! `ocr_native_available` answers false and the frontend quietly stays on
+//! it on). On desktop (Windows, Linux, macOS) ONNX Runtime is statically linked
+//! by ort's prebuilt (`download-binaries`); mobile targets use either the
+//! official Android AAR `libonnxruntime.so` (`load-dynamic`) or iOS static
+//! `onnxruntime-objc` xcframework (`ORT_LIB_LOCATION`). The INT8/w8f32 models
+//! are bundle resources resolved by path at first use, and anything missing
+//! means `ocr_native_available` answers false and the frontend quietly stays on
 //! onnxruntime-web; the command never brings the app down.
 
 use crate::ocr_paths::{candidate_roots, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, DECODER_ONNX, ENCODER_ONNX, MODEL_DIR, MODEL_FILES, PRECISE_DECODER_ONNX, PRECISE_ENCODER_ONNX, VOCAB_JSON};
@@ -140,6 +142,7 @@ fn pipeline(paths: &NativeOcrPaths) -> Result<&'static Mutex<Pipeline>, String> 
 }
 
 fn init_pipeline(paths: &NativeOcrPaths) -> Result<Mutex<Pipeline>, String> {
+    comer_native::ort_engine::ensure_runtime_loaded(&[paths.models_dir.clone()]);
     let precision = Precision::from_env();
     let dir = &paths.models_dir;
     let precise_primary = precision == Precision::Precise && dir.join(PRECISE_ENCODER_ONNX).is_file() && dir.join(PRECISE_DECODER_ONNX).is_file();

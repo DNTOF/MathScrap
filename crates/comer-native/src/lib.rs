@@ -14,7 +14,7 @@ pub mod robust;
 pub mod sigma;
 pub mod source;
 
-#[cfg(feature = "ort")]
+#[cfg(any(feature = "ort", feature = "ort-dynamic"))]
 pub mod ort_engine;
 #[cfg(feature = "tract")]
 pub mod tract_engine;

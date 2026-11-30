@@ -30,6 +30,8 @@ comer-native = { path = "../crates/comer-native", default-features = false, opti
 
 [features]
 native-ocr = ["dep:comer-native", "comer-native/ort"]
+native-ocr-coreml = ["native-ocr", "comer-native/coreml"]
+native-ocr-load-dynamic = ["native-ocr", "comer-native/load-dynamic"]
 
 # Tauri's mock runtime for tests: drives the real NativeOcrPaths::resolve
 # against an extracted package layout without a window (tests/packaged_layout.rs).
