@@ -100,6 +100,7 @@ fn policy() -> String {
     arg_value("--policy").or_else(|| std::env::var("COMER_POLICY").ok()).unwrap_or_else(|| "auto".into())
 }
 
+#[cfg(feature = "ort")]
 fn encoder_default() -> &'static str {
     if policy() == "precise" { "encoder_w8f32.onnx" } else { "encoder_int8.onnx" }
 }

@@ -14,21 +14,30 @@ pub struct OrtSession {
     inner: ort::session::Session,
 }
 
+fn build_session_builder() -> Result<ort::session::builder::SessionBuilder, Box<dyn Error>> {
+    let builder = ort::session::Session::builder()?
+        .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)?;
+    // On Linux x86_64 CPUs with Intel AMX, ORT 1.22.0's multi-threaded
+    // MlasGemmQuantThreaded (`QgemmU8S8KernelAmx`) leaks AMX tile state across
+    // worker threads and corrupts INT8 inference non-deterministically. Pinning
+    // one intra/inter-op thread keeps execution deterministic without hurting
+    // single-image latency on small CoMER tensors.
+    #[cfg(target_os = "linux")]
+    let builder = builder.with_intra_threads(1)?.with_inter_threads(1)?;
+    Ok(builder)
+}
+
 impl OrtSession {
     pub fn load(path: &Path) -> Result<OrtSession, Box<dyn Error>> {
         crate::dml_probe::note_execution_provider();
-        let inner = ort::session::Session::builder()?
-            .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)?
-            .commit_from_file(path)?;
+        let inner = build_session_builder()?.commit_from_file(path)?;
         Ok(OrtSession { inner })
     }
 
     /// Build a session from embedded model bytes (Tauri shell).
     pub fn from_memory(bytes: &[u8]) -> Result<OrtSession, Box<dyn Error>> {
         crate::dml_probe::note_execution_provider();
-        let inner = ort::session::Session::builder()?
-            .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)?
-            .commit_from_memory(bytes)?;
+        let inner = build_session_builder()?.commit_from_memory(bytes)?;
         Ok(OrtSession { inner })
     }
 }

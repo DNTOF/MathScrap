@@ -64,6 +64,15 @@ impl DirectMlProbe {
         }
     }
 
+    /// Names of the graphics-stack DLLs reported absent by this probe.
+    pub fn missing_dlls(&self) -> Vec<&'static str> {
+        DLLS.iter()
+            .zip([self.directml, self.d3d12, self.dxgi, self.dxcore])
+            .filter(|(_, present)| !present)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
     /// May the DirectML execution provider be registered on this machine?
     pub fn available(&self) -> bool {
         self.directml && self.d3d12 && self.dxgi && self.dxcore
@@ -79,13 +88,7 @@ impl DirectMlProbe {
         } else {
             #[cfg(windows)]
             {
-                let missing: Vec<&str> = DLLS
-                    .iter()
-                    .zip([self.directml, self.d3d12, self.dxgi, self.dxcore])
-                    .filter(|(_, present)| !present)
-                    .map(|(name, _)| *name)
-                    .collect();
-                format!("not found in System32: {}", missing.join(", "))
+                format!("not found in System32: {}", self.missing_dlls().join(", "))
             }
             #[cfg(not(windows))]
             {
@@ -177,9 +180,26 @@ mod tests {
             forced_missing: false,
         };
         assert!(!probe.available());
+        assert_eq!(probe.missing_dlls(), vec!["d3d12.dll", "dxcore.dll"]);
         let reason = probe.unavailable_reason().expect("must give a reason");
-        assert!(reason.contains("d3d12.dll") && reason.contains("dxcore.dll"), "reason: {reason}");
-        assert!(!reason.contains("DirectML.dll"), "present dll is not named: {reason}");
+        #[cfg(windows)]
+        {
+            assert!(reason.contains("d3d12.dll") && reason.contains("dxcore.dll"), "reason: {reason}");
+            assert!(!reason.contains("DirectML.dll"), "present dll is not named: {reason}");
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(reason, "not Windows");
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn non_windows_detect_reports_not_windows() {
+        let probe = DirectMlProbe::detect_with(false);
+        assert!(!probe.available());
+        assert!(!probe.forced_missing);
+        assert_eq!(probe.unavailable_reason().as_deref(), Some("not Windows"));
     }
 
     #[test]
