@@ -121,6 +121,14 @@ Android NDK `27.2.12479018`（`/home/box/tools/android/ndk/27.2.12479018/toolcha
 
 ---
 
+## 三点五、监督方独立复核（2026-11-30 本机重跑）
+
+- `cargo test`（comer-native default / `--features ort`，dml_probe 连跑 2 次）、`src-tauri` default / `--features native-ocr`、`npx tsc -b`、`npm run lint`、`npm run smoke:ocr`、`npm run test:ocr-resources`、`native.test.ts`+`decode.test.ts`、`npm run smoke`（115/115 + 20/20）：全部 exit 0。
+- Linux 线程固定的对照：基点 `f320edd`（未固定线程）release CLI `--policy int8` 连跑 3 次均 exit 1（第 1 次 latex 8/13、text 7/13，3 次失败条数各不相同）；本分支 HEAD 连跑 3 次均 13/13。本机 CPU 含 `amx_int8`；"AMX 是根因"为推断，未在无 AMX 的 Linux CPU 上对照，线程固定目前对所有 Linux 生效。
+- 跨目标：`aarch64-linux-android` `--features ort-dynamic` 与 `ORT_SKIP_DOWNLOAD=1 --features ort,load-dynamic` NDK r27c release 构建 exit 0（产物 ELF aarch64）；`aarch64-apple-darwin --features ort,coreml`、`x86_64-apple-darwin --features ort`、`ORT_LIB_LOCATION=/tmp aarch64-apple-ios --features ort,coreml` 的 `cargo check` exit 0；`aarch64-apple-ios --features ort` 不设 `ORT_LIB_LOCATION` 时 ort-sys build script 失败（exit 101，无 iOS 预编译，属预期）。
+- Linux 打包：`npx tauri build --bundles deb --features native-ocr` exit 0，产出 `MathScrap_0.0.2_amd64.deb`（41.82 MiB）；包内 `usr/lib/MathScrap/models/comer/` 含 int8 + w8f32 共 5 个文件；`mathscrap` 无 onnxruntime `.so` 依赖（静态链接）；本机构建产物需要 GLIBC_2.39（由构建机决定，CI 用更老的 runner 可降低）。未设 `MATHSCRAP_STRIP_DIST_MODELS=1`，未启动 GUI 实测识别，未构建 AppImage。
+- 已知限制：Android 上 Tauri `resource_dir()` 是 `asset://localhost`，模型不在文件系统路径上，原生路径会判定缺模型并回退 web；真正在 Android 跑原生需要先把模型从 APK assets 解出到 app 数据目录（未实现）。
+
 ## 四、后续建议步骤
 
 1. 在 GitHub Actions 页面手动触发 `native-ocr desktop matrix`，验证 `ubuntu-latest` 与 `macos-latest` 上的全量构建、`src-tauri --features native-ocr` 与 `native-ocr-cross-check` leg。
