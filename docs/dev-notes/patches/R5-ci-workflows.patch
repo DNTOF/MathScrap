@@ -1,0 +1,145 @@
+diff --git a/.github/workflows/native-ocr-desktop-matrix.yml b/.github/workflows/native-ocr-desktop-matrix.yml
+index 9b17353..c89dda0 100644
+--- a/.github/workflows/native-ocr-desktop-matrix.yml
++++ b/.github/workflows/native-ocr-desktop-matrix.yml
+@@ -1,13 +1,10 @@
+-# Native OCR desktop matrix: macOS and Linux dry runs for the Rust pipeline
+-# that Windows already ships by default (`native-ocr`). Manually triggered only,
+-# so nothing in the usual CI flow changes until someone runs it by hand.
++# Native OCR desktop matrix & mobile/darwin cross-check: manual dry runs for
++# the Rust pipeline that Windows already ships by default (`native-ocr`).
++# Manually triggered only (`workflow_dispatch`), so nothing in the usual CI flow
++# changes until someone runs it by hand.
+ #
+-# What it proves once green (untested claims today — this workflow was written
+-# on Windows and has never been executed): ort's `download-binaries` prebuilts
+-# compile and pass the 13-fixture parity on ubuntu-latest (x86_64 linux-gnu) and
+-# macos-latest (aarch64 apple-darwin), and the src-tauri shell builds and runs
+-# its native-ocr integration tests on both. It does not package anything; that
+-# needs the platform-specific bundle decisions described in R3-CROSSPLATFORM.md.
++# Verified locally on Linux x86_64 (Debian 13); GitHub runner execution on
++# ubuntu-latest / macos-latest and Apple linking remain unverified until run.
+ #
+ # Note: this repository has no root Cargo.toml — every crate is its own
+ # workspace — so every cargo command uses an explicit --manifest-path.
+@@ -25,6 +22,8 @@ jobs:
+       matrix:
+         os: [ubuntu-latest, macos-latest]
+     runs-on: ${{ matrix.os }}
++    env:
++      CARGO_BUILD_JOBS: 4
+     steps:
+       - uses: actions/checkout@v4
+       - uses: dtolnay/rust-toolchain@stable
+@@ -42,6 +41,10 @@ jobs:
+           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+       - name: cargo test (comer-native, default features)
+         run: cargo test --manifest-path crates/comer-native/Cargo.toml
++      - name: cargo test (comer-native, --features ort)
++        run: cargo test --manifest-path crates/comer-native/Cargo.toml --features ort
++      - name: cargo test (src-tauri, default features)
++        run: cargo test --manifest-path src-tauri/Cargo.toml
+       - name: Frontend dist (src-tauri codegen may want it even in dev mode)
+         run: |
+           npm ci
+@@ -50,3 +53,27 @@ jobs:
+         run: cargo test --manifest-path src-tauri/Cargo.toml --features native-ocr
+       - name: ORT parity CLI over the 13 fixtures
+         run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json --policy int8
++
++  native-ocr-cross-check:
++    runs-on: ubuntu-latest
++    env:
++      CARGO_BUILD_JOBS: 4
++    steps:
++      - uses: actions/checkout@v4
++      - uses: dtolnay/rust-toolchain@stable
++        with:
++          toolchain: 1.90.0
++          targets: aarch64-linux-android,aarch64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
++      - uses: Swatinem/rust-cache@v2
++        with:
++          workspaces: crates/comer-native
++      - name: cargo check (aarch64-linux-android, ort-dynamic)
++        run: cargo check --manifest-path crates/comer-native/Cargo.toml --target aarch64-linux-android --features ort-dynamic
++      - name: cargo check (aarch64-linux-android, ort,load-dynamic with ORT_SKIP_DOWNLOAD=1)
++        run: ORT_SKIP_DOWNLOAD=1 cargo check --manifest-path crates/comer-native/Cargo.toml --target aarch64-linux-android --features ort,load-dynamic
++      - name: cargo check (aarch64-apple-darwin, ort,coreml)
++        run: cargo check --manifest-path crates/comer-native/Cargo.toml --target aarch64-apple-darwin --features ort,coreml
++      - name: cargo check (x86_64-apple-darwin, ort,coreml)
++        run: cargo check --manifest-path crates/comer-native/Cargo.toml --target x86_64-apple-darwin --features ort,coreml
++      - name: cargo check (aarch64-apple-ios, ort,coreml; metadata check only, linking needs Xcode + pod)
++        run: ORT_LIB_LOCATION="$PWD" cargo check --manifest-path crates/comer-native/Cargo.toml --target aarch64-apple-ios --features ort,coreml
+diff --git a/.github/workflows/rust-ocr-native-wip.yml b/.github/workflows/rust-ocr-native-wip.yml
+index c1b9f2a..5d5a6d2 100644
+--- a/.github/workflows/rust-ocr-native-wip.yml
++++ b/.github/workflows/rust-ocr-native-wip.yml
+@@ -14,22 +14,33 @@ jobs:
+       matrix:
+         os: [ubuntu-24.04, macos-14, windows-2025]
+     runs-on: ${{ matrix.os }}
++    env:
++      CARGO_BUILD_JOBS: 4
+     steps:
+       - uses: actions/checkout@v4
+       - uses: dtolnay/rust-toolchain@stable
+-      - name: cargo test
++        with:
++          toolchain: 1.90.0
++      - name: cargo test (default features)
+         # The repo has no workspace Cargo.toml at the root; every cargo call
+         # points at the crate manifest, while model/fixture paths stay
+         # repo-root relative for all jobs.
+         run: cargo test --manifest-path crates/comer-native/Cargo.toml
++      - name: cargo test (--features ort)
++        run: cargo test --manifest-path crates/comer-native/Cargo.toml --features ort
+       - name: 13-fixture parity vs onnxruntime-web baseline
+         run: cargo run --manifest-path crates/comer-native/Cargo.toml --release --features ort -- --models public/models/comer --fixtures crates/comer-native/fixtures/fixtures.json --policy int8
+ 
+   ios:
+     runs-on: macos-14
++    env:
++      CARGO_BUILD_JOBS: 4
+     steps:
+       - uses: actions/checkout@v4
+-      - run: rustup target add aarch64-apple-ios
++      - uses: dtolnay/rust-toolchain@stable
++        with:
++          toolchain: 1.90.0
++          targets: aarch64-apple-ios
+       - name: Pull the official iOS binary (CocoaPods onnxruntime-objc 1.22.0)
+         run: |
+           mkdir ort-pod && cd ort-pod
+@@ -44,9 +55,14 @@ jobs:
+ 
+   android:
+     runs-on: ubuntu-24.04
++    env:
++      CARGO_BUILD_JOBS: 4
+     steps:
+       - uses: actions/checkout@v4
+-      - run: rustup target add aarch64-linux-android
++      - uses: dtolnay/rust-toolchain@stable
++        with:
++          toolchain: 1.90.0
++          targets: aarch64-linux-android
+       - uses: nttld/setup-ndk@v1
+         id: ndk
+         with:
+@@ -56,7 +72,15 @@ jobs:
+         run: |
+           curl -sL -o ort.aar https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/onnxruntime-android-1.22.0.aar
+           mkdir ortlib && cd ortlib && unzip -o -q ../ort.aar "jni/arm64-v8a/*"
+-      - name: cargo build (aarch64-linux-android, load-dynamic against the AAR .so)
++      - name: cargo build (aarch64-linux-android, ort-dynamic)
++        run: cargo build --manifest-path crates/comer-native/Cargo.toml --release --target aarch64-linux-android --features ort-dynamic
++        env:
++          CC_aarch64_linux_android: ${{ steps.ndk.outputs.ndk-toolchain-dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
++          AR_aarch64_linux_android: ${{ steps.ndk.outputs.ndk-toolchain-dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
++          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: ${{ steps.ndk.outputs.ndk-toolchain-dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
++      - name: cargo build (aarch64-linux-android, ort,load-dynamic against the AAR .so)
+         run: ORT_LIB_LOCATION=$GITHUB_WORKSPACE/ortlib cargo build --manifest-path crates/comer-native/Cargo.toml --release --target aarch64-linux-android --features ort,load-dynamic
+         env:
++          CC_aarch64_linux_android: ${{ steps.ndk.outputs.ndk-toolchain-dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
++          AR_aarch64_linux_android: ${{ steps.ndk.outputs.ndk-toolchain-dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+           CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: ${{ steps.ndk.outputs.ndk-toolchain-dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang

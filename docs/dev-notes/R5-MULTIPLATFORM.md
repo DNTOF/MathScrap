@@ -1,6 +1,6 @@
 # 原生 OCR 多平台推进报告（R5 MULTIPLATFORM）
 
-分支：`wip/rust-multiplatform-agy`（作者 `DNTOF <183398652+DNTOF@users.noreply.github.com>`）。
+分支：`wip/rust-multiplatform-agy`（基点 `wip/ocr-accuracy` `cff9759`；该基点上 R2–R4 笔记与 PURE-RUST-FINAL.md 仍在仓库根目录，`wip/readme-edge` 把它们移到了 `docs/dev-notes/`，两分支可无冲突合并）（作者 `DNTOF <183398652+DNTOF@users.noreply.github.com>`）。
 目标：将纯 Rust 原生 CoMER OCR 管线（`crates/comer-native` 与 `src-tauri` `native-ocr`）从仅 Windows 验证推进到 Linux x86_64 全量跑通，并完成 macOS / Android / iOS 的编译、特征门控、运行时库解析与路径解析就绪。
 
 本报告只记录本机实跑命令、真实退出码与实际观察结果；未在本机执行的步骤（Apple 端链接与真机运行、Android 真机运行、Linux deb/AppImage GUI 启动、GitHub Actions runner 实跑）均明确标注「未验证」。
@@ -53,7 +53,7 @@
 - **`src-tauri/tests/native_ocr.rs`**：新增 `#[cfg(target_os = "linux")] peak_working_set_mb()` 读取 `/proc/self/status` 的 `VmHWM:`。
 - 注：有意**未**给 `tauri.android.conf.json` / `tauri.ios.conf.json` 增加 `bundle.resources`，避免在移动端默认未启用 `native-ocr` 时向 APK/IPA 额外打入重复模型权重；Tauri `resource_dir()` 仍是移动端启用时的约定落点。
 
-### 4. 手动 CI Workflows 更新（提交 `308c1ce`，未触发运行）
+### 4. 手动 CI Workflows 更新（未随本分支推送：推送用的 token 没有 `workflow` 权限，改动以补丁形式保存在 `docs/dev-notes/patches/R5-ci-workflows.patch`，用有 workflow 权限的账号 `git apply` 后提交即可；未触发运行）
 
 - **`.github/workflows/native-ocr-desktop-matrix.yml`**：在 `native-ocr-desktop`（`ubuntu-latest`, `macos-latest`）补充 `comer-native --features ort` 与 `src-tauri` 默认 feature 测试；新增 `native-ocr-cross-check` leg（Android `ort-dynamic`、`ORT_SKIP_DOWNLOAD=1` `ort,load-dynamic`、macOS `arm64`/`x86_64` `ort,coreml`、iOS `ORT_LIB_LOCATION="$PWD"` `ort,coreml`）。
 - **`.github/workflows/rust-ocr-native-wip.yml`**：三个 job 统一钉死 `1.90.0` toolchain 与 `CARGO_BUILD_JOBS: 4`；`desktop-parity` 增加 `cargo test --features ort`；`android` 增加 NDK `CC`/`AR`/`LINKER` 环境变量并同时验证 `ort-dynamic` 与 AAR `ort,load-dynamic`。
