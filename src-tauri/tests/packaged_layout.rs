@@ -67,7 +67,7 @@ mod probe {
         // that directory is both `resource_dir()` and the exe-dir fallback —
         // and re-execute it there.
         let self_exe = std::env::current_exe().expect("probe binary path");
-        let staged = root.join("ocr-layout-probe.exe");
+        let staged = root.join(format!("ocr-layout-probe{}", std::env::consts::EXE_SUFFIX));
         std::fs::copy(&self_exe, &staged).unwrap_or_else(|e| panic!("staging the probe into the layout: {e}"));
         let output = Command::new(&staged).env(INNER_ENV, "1").env(ROOT_ENV, &root).output().expect("running the staged probe");
         let _ = std::fs::remove_file(&staged);

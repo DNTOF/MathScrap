@@ -89,7 +89,21 @@ fn peak_working_set_mb() -> f64 {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn peak_working_set_mb() -> f64 {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return -1.0;
+    };
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            let kb: f64 = rest.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(-1.0);
+            return if kb >= 0.0 { kb / 1024.0 } else { -1.0 };
+        }
+    }
+    -1.0
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn peak_working_set_mb() -> f64 {
     -1.0 // not measured on this host
 }

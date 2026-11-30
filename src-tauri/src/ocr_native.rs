@@ -9,7 +9,7 @@
 //! means `ocr_native_available` answers false and the frontend quietly stays on
 //! onnxruntime-web; the command never brings the app down.
 
-use crate::ocr_paths::{candidate_roots, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, DECODER_ONNX, ENCODER_ONNX, MODEL_DIR, MODEL_FILES, PRECISE_DECODER_ONNX, PRECISE_ENCODER_ONNX, VOCAB_JSON};
+use crate::ocr_paths::{candidate_roots_for, resolve_roots, status_at, NativeOcrPaths, NativeOcrStatus, TargetPlatform, DECODER_ONNX, ENCODER_ONNX, MODEL_DIR, MODEL_FILES, PRECISE_DECODER_ONNX, PRECISE_ENCODER_ONNX, VOCAB_JSON};
 use comer_native::decode::Session;
 use comer_native::engine::{recognize_strokes_robust, OcrCandidate};
 use comer_native::robust::{PreciseSessions, RobustOptions};
@@ -57,7 +57,13 @@ impl NativeOcrPaths {
     /// over the runtime so the packaged-layout probe can drive it with tauri's
     /// mock runtime.
     pub fn resolve<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<NativeOcrPaths, String> {
-        resolve_roots(&candidate_roots(app.path().resource_dir().ok(), current_exe_dir()))
+        let appdir = std::env::var_os("APPDIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+        resolve_roots(&candidate_roots_for(
+            TargetPlatform::current(),
+            app.path().resource_dir().ok(),
+            current_exe_dir(),
+            appdir,
+        ))
     }
 }
 

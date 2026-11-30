@@ -18,18 +18,50 @@ pub(crate) const VOCAB_JSON: &str = "vocab.json";
 /// Higher-precision pair for the low-confidence re-decode (weight-only INT8,
 /// float activations; scripts/make-w8f32-models.py). Optional: without them
 /// the re-decode runs on the INT8 pair.
+#[cfg_attr(not(feature = "native-ocr"), allow(dead_code))]
 pub(crate) const PRECISE_ENCODER_ONNX: &str = "encoder_w8f32.onnx";
+#[cfg_attr(not(feature = "native-ocr"), allow(dead_code))]
 pub(crate) const PRECISE_DECODER_ONNX: &str = "decoder_w8f32.onnx";
 
 pub(crate) const MODEL_DIR: &str = "models/comer";
+/// Matches `productName` in `tauri.conf.json`, used by Linux deb/AppImage
+/// resource paths (`usr/lib/<productName>`).
+pub const PRODUCT_NAME: &str = "MathScrap";
 
 /// The three files the native pipeline cannot start without.
 pub(crate) const REQUIRED_FILES: [&str; 3] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON];
 
-/// Everything tauri.windows.conf.json ships as bundle resources — the
-/// required three plus the optional higher-precision pair — and all the
-/// model-bytes command is allowed to serve.
+/// Everything `tauri.{windows,linux,macos}.conf.json` ships as bundle
+/// resources — the required three plus the optional higher-precision pair —
+/// and all the model-bytes command is allowed to serve.
+#[cfg_attr(not(feature = "native-ocr"), allow(dead_code))]
 pub(crate) const MODEL_FILES: [&str; 5] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON, PRECISE_ENCODER_ONNX, PRECISE_DECODER_ONNX];
+
+/// Runtime target OS used to expand platform-specific bundle resource roots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetPlatform {
+    Windows,
+    Linux,
+    MacOS,
+    Android,
+    Ios,
+}
+
+impl TargetPlatform {
+    pub const fn current() -> Self {
+        if cfg!(target_os = "windows") {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::MacOS
+        } else if cfg!(target_os = "android") {
+            Self::Android
+        } else if cfg!(target_os = "ios") {
+            Self::Ios
+        } else {
+            Self::Linux
+        }
+    }
+}
 
 /// Command answer for `ocr_native_available`: `available` mirrors whether the
 /// pipeline could start from here, `reason` names the missing piece when it
@@ -62,6 +94,55 @@ pub fn resolve_roots(dirs: &[PathBuf]) -> Result<NativeOcrPaths, String> {
 /// so a shell without one of them still probes the other side.
 pub fn candidate_roots(resource_dir: Option<PathBuf>, exe_dir: Option<PathBuf>) -> Vec<PathBuf> {
     [resource_dir, exe_dir].into_iter().flatten().collect()
+}
+
+fn push_unique(out: &mut Vec<PathBuf>, candidate: Option<PathBuf>) {
+    if let Some(path) = candidate {
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    }
+}
+
+/// Platform-aware probe roots in priority order (deduplicated):
+/// - All platforms try Tauri's `resource_dir()` first (installed bundle or
+///   dev/test target dir; Android/iOS resource dirs land here).
+/// - Linux adds AppImage (`$APPDIR/usr/lib/MathScrap`), deb/rpm relative to the
+///   executable (`<exe>/../lib/MathScrap` and `/usr/lib/MathScrap`), then `exe_dir`.
+/// - macOS adds `<exe>/../Resources` (`.app/Contents/Resources`) then `exe_dir`.
+/// - iOS adds `<exe>/assets` then `exe_dir`.
+/// - Windows and Android keep `resource_dir` then `exe_dir`.
+pub fn candidate_roots_for(
+    platform: TargetPlatform,
+    resource_dir: Option<PathBuf>,
+    exe_dir: Option<PathBuf>,
+    appdir: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    push_unique(&mut roots, resource_dir);
+    match platform {
+        TargetPlatform::Linux => {
+            push_unique(&mut roots, appdir.map(|d| d.join("usr/lib").join(PRODUCT_NAME)));
+            push_unique(
+                &mut roots,
+                exe_dir.as_ref().and_then(|d| d.parent()).map(|p| p.join("lib").join(PRODUCT_NAME)),
+            );
+            push_unique(&mut roots, Some(PathBuf::from("/usr/lib").join(PRODUCT_NAME)));
+            push_unique(&mut roots, exe_dir);
+        }
+        TargetPlatform::MacOS => {
+            push_unique(&mut roots, exe_dir.as_ref().and_then(|d| d.parent()).map(|p| p.join("Resources")));
+            push_unique(&mut roots, exe_dir);
+        }
+        TargetPlatform::Ios => {
+            push_unique(&mut roots, exe_dir.as_ref().map(|d| d.join("assets")));
+            push_unique(&mut roots, exe_dir);
+        }
+        TargetPlatform::Windows | TargetPlatform::Android => {
+            push_unique(&mut roots, exe_dir);
+        }
+    }
+    roots
 }
 
 fn find_dir(dirs: &[PathBuf], rel: &str) -> Option<PathBuf> {
@@ -249,5 +330,94 @@ mod tests {
         let _ = std::fs::remove_dir_all(&broken);
         let _ = std::fs::remove_dir_all(&empty);
         let _ = std::fs::remove_dir_all(&exe);
+    }
+
+    #[test]
+    fn linux_deb_layout_resolves_lib_dir_with_and_without_resource_dir() {
+        let root = scratch("linux-deb");
+        let bin_dir = root.join("usr/bin");
+        let lib_dir = root.join("usr/lib").join(PRODUCT_NAME);
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let expected = stage_models(&lib_dir, &ALL);
+
+        let via_resource = candidate_roots_for(TargetPlatform::Linux, Some(lib_dir.clone()), Some(bin_dir.clone()), None);
+        assert_eq!(via_resource.first(), Some(&lib_dir));
+        assert_eq!(resolve_roots(&via_resource).unwrap().models_dir, expected);
+
+        // Even if resource_dir() was absent, <exe>/../lib/MathScrap resolves.
+        let via_exe_parent = candidate_roots_for(TargetPlatform::Linux, None, Some(bin_dir), None);
+        assert_eq!(resolve_roots(&via_exe_parent).unwrap().models_dir, expected);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn linux_appimage_layout_resolves_via_appdir() {
+        let appdir = scratch("linux-appimage");
+        let lib_dir = appdir.join("usr/lib").join(PRODUCT_NAME);
+        let expected = stage_models(&lib_dir, &ALL);
+
+        let roots = candidate_roots_for(TargetPlatform::Linux, None, None, Some(appdir.clone()));
+        assert_eq!(roots.first(), Some(&lib_dir));
+        assert_eq!(resolve_roots(&roots).unwrap().models_dir, expected);
+        let _ = std::fs::remove_dir_all(&appdir);
+    }
+
+    #[test]
+    fn macos_app_bundle_resolves_contents_resources() {
+        let bundle = scratch("macos-app");
+        let macos_bin = bundle.join("MathScrap.app/Contents/MacOS");
+        let resources = bundle.join("MathScrap.app/Contents/Resources");
+        std::fs::create_dir_all(&macos_bin).unwrap();
+        let expected = stage_models(&resources, &ALL);
+
+        // Both via explicit resource_dir and via <exe>/../Resources fallback.
+        let roots_direct = candidate_roots_for(TargetPlatform::MacOS, Some(resources.clone()), Some(macos_bin.clone()), None);
+        assert_eq!(roots_direct, vec![resources, macos_bin.clone()]);
+        assert_eq!(resolve_roots(&roots_direct).unwrap().models_dir, expected);
+
+        let roots_fallback = candidate_roots_for(TargetPlatform::MacOS, None, Some(macos_bin), None);
+        assert_eq!(resolve_roots(&roots_fallback).unwrap().models_dir, expected);
+        let _ = std::fs::remove_dir_all(&bundle);
+    }
+
+    #[test]
+    fn ios_bundle_resolves_resource_dir_and_assets_fallback() {
+        let bundle = scratch("ios-app");
+        let assets = bundle.join("assets");
+        let expected = stage_models(&assets, &ALL);
+
+        let via_resource = candidate_roots_for(TargetPlatform::Ios, Some(assets.clone()), Some(bundle.clone()), None);
+        assert_eq!(resolve_roots(&via_resource).unwrap().models_dir, expected);
+
+        let via_exe = candidate_roots_for(TargetPlatform::Ios, None, Some(bundle.clone()), None);
+        assert_eq!(resolve_roots(&via_exe).unwrap().models_dir, expected);
+        let _ = std::fs::remove_dir_all(&bundle);
+    }
+
+    #[test]
+    fn android_resolves_resource_dir_and_skips_asset_uri() {
+        let root = scratch("android-res");
+        let res_dir = root.join("resources");
+        let expected = stage_models(&res_dir, &ALL);
+
+        let roots = candidate_roots_for(TargetPlatform::Android, Some(res_dir), None, None);
+        assert_eq!(resolve_roots(&roots).unwrap().models_dir, expected);
+
+        // Non-filesystem asset URI must safely fall through / report missing without panic.
+        let uri_only = candidate_roots_for(TargetPlatform::Android, Some(PathBuf::from("asset://localhost")), None, None);
+        assert!(resolve_roots(&uri_only).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn candidate_roots_for_deduplicates_preserving_priority() {
+        let appdir = PathBuf::from("/tmp/mathscrap-appdir");
+        let res = appdir.join("usr/lib").join(PRODUCT_NAME);
+        let bin = appdir.join("usr/bin");
+        let roots = candidate_roots_for(TargetPlatform::Linux, Some(res.clone()), Some(bin.clone()), Some(appdir));
+        assert_eq!(
+            roots,
+            vec![res, PathBuf::from("/usr/lib").join(PRODUCT_NAME), bin]
+        );
     }
 }

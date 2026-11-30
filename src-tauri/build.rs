@@ -8,8 +8,8 @@ fn main() {
 /// `native-ocr` shells: the INT8 model files are staged next to the compiled
 /// binaries, so `tauri dev`, plain cargo runs and the integration tests find
 /// them by executable-relative lookup — the same layout the installed bundle
-/// uses (declared in tauri.windows.conf.json; the ONNX Runtime itself is
-/// statically linked by ort's Windows prebuilt, so there is no runtime library
+/// uses (declared in `tauri.{windows,linux,macos}.conf.json`; ONNX Runtime is
+/// statically linked by ort's desktop prebuilts, so there is no runtime library
 /// to ship). Builds without the feature are untouched, which keeps iOS, Android
 /// and the web bundle as they were.
 fn stage_native_ocr() {
@@ -59,7 +59,9 @@ fn stale_copy(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<(
 /// dependency into test targets keeps them loadable; packaged binaries are
 /// untouched.
 fn embed_test_manifest() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
+    {
         return;
     }
     const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -95,7 +97,9 @@ fn delay_load_graphics_stack() {
     if std::env::var("CARGO_FEATURE_NATIVE_OCR").is_err() {
         return;
     }
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
+    {
         return;
     }
     // Spellings match the import table exactly — /DELAYLOAD matches by the
