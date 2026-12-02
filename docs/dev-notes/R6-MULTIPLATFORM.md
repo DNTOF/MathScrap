@@ -75,3 +75,15 @@
 | **Linux AMX 线程门控** | 本机（含 `amx_int8` / `amx_tile`）单测 + release `--policy int8` 连续两次 13/13 确定性通过 | **未验证**：无非 AMX Linux CPU 机器实机对照 ORT 默认多线程行为 |
 | **Android 模型提取** | Linux 单测覆盖全量/缺选拷贝、幂等跳过、坏损修复、`tag` 变更重提、路径遍历拒绝；NDK 27 `comer-native --features ort-dynamic` 编译与 `src-tauri --features native-ocr-load-dynamic` `cargo check` 通过 | **未验证**：未生成完整 `src-tauri/gen/android` 工程与 APK，未在 Android 真机/模拟器运行 `tauri-plugin-fs` / `AssetResolver` 提取与 `libonnxruntime.so` 推理 |
 | **Linux deb 去重配置** | `tauri.linux.conf.json`、`scripts/package-linux.sh` 语法与 `check-ocr-resources.mjs` 静态校验通过 | **未验证**：R6 本轮未执行 `bash scripts/package-linux.sh` 全量 `.deb` 重构建与包内体积对比 |
+---
+
+## 四点五、监督方独立复核（2026-12-02 本机重跑）
+
+在 Neon 提交之后于同一台 Debian 13 / AMX x86_64 机器重跑，结论与上表一致，全部 exit 0：
+
+- `cargo test` comer-native default（27+2）与 `--features ort`（32+3，含 AMX 单测）；`src-tauri` default（21，含 `ocr_extract` 7 条）与 `--features native-ocr`（22+4+1）。
+- release CLI `--policy int8` 连续两次 latex 13/13、text 13/13（`maxConfΔ=4.17e-2`，`maxTensorDiff=2.05e-2`）。
+- `npm run test:ocr-resources`、`npm run smoke:ocr`。
+- `cargo build --release --target aarch64-linux-android --features ort-dynamic`（NDK 27.2，产物为 aarch64 ELF）。
+- 未重跑 `src-tauri` Android `cargo check`、`test:windows-package`、完整 `.deb` 打包，也未在真机验证提取路径。
+
