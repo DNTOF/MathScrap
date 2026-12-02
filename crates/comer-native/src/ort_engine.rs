@@ -14,6 +14,77 @@ use std::sync::OnceLock;
 /// Environment override for `load-dynamic` mode (matches `ort`'s own env key).
 pub const ORT_DYLIB_ENV: &str = "ORT_DYLIB_PATH";
 
+/// Optional Linux override for ORT session thread count (`1` pins both intra and
+/// inter threads to 1; `n > 1` sets intra threads to `n`; `0` / `auto` / `default`
+/// keeps ORT defaults even on Intel AMX hosts).
+pub const ORT_INTRA_THREADS_ENV: &str = "MATHSCRAP_ORT_INTRA_THREADS";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinuxThreadConfig {
+    pub intra_threads: Option<usize>,
+    pub inter_threads: Option<usize>,
+}
+
+/// Returns `true` if Linux `/proc/cpuinfo` text advertises Intel AMX
+/// (`amx_int8` or `amx_tile`) as a whitespace-delimited token on a `flags` line.
+pub fn cpuinfo_has_amx(cpuinfo: &str) -> bool {
+    for line in cpuinfo.lines() {
+        let Some((key, rest)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim() != "flags" {
+            continue;
+        }
+        if rest.split_whitespace().any(|flag| flag == "amx_int8" || flag == "amx_tile") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Resolve the Linux ORT thread override.
+/// - `env_override` (from `MATHSCRAP_ORT_INTRA_THREADS`) takes precedence when valid:
+///   - `"0"`, `"auto"`, `"default"` (case-insensitive) → keep ORT defaults `(None, None)`.
+///   - `"1"` → pin `(Some(1), Some(1))`.
+///   - integer `n > 1` → `(Some(n), None)`.
+///   - invalid/empty → fall through to CPU detection.
+/// - Otherwise, pin `(Some(1), Some(1))` only on Linux `x86_64` when `/proc/cpuinfo`
+///   reports `amx_int8` or `amx_tile`; non-AMX Linux keeps ORT defaults `(None, None)`.
+pub fn resolve_linux_thread_config(
+    is_x86_64: bool,
+    cpuinfo: Option<&str>,
+    env_override: Option<&str>,
+) -> LinuxThreadConfig {
+    if let Some(raw) = env_override.map(str::trim).filter(|s| !s.is_empty()) {
+        if raw.eq_ignore_ascii_case("0")
+            || raw.eq_ignore_ascii_case("auto")
+            || raw.eq_ignore_ascii_case("default")
+        {
+            return LinuxThreadConfig { intra_threads: None, inter_threads: None };
+        }
+        if let Ok(n) = raw.parse::<usize>() {
+            return if n == 1 {
+                LinuxThreadConfig { intra_threads: Some(1), inter_threads: Some(1) }
+            } else {
+                LinuxThreadConfig { intra_threads: Some(n), inter_threads: None }
+            };
+        }
+    }
+    if is_x86_64 && cpuinfo.is_some_and(cpuinfo_has_amx) {
+        LinuxThreadConfig { intra_threads: Some(1), inter_threads: Some(1) }
+    } else {
+        LinuxThreadConfig { intra_threads: None, inter_threads: None }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn current_linux_thread_config() -> LinuxThreadConfig {
+    static CPUINFO: OnceLock<Option<String>> = OnceLock::new();
+    let cpuinfo = CPUINFO.get_or_init(|| std::fs::read_to_string("/proc/cpuinfo").ok());
+    let env_val = std::env::var(ORT_INTRA_THREADS_ENV).ok();
+    resolve_linux_thread_config(cfg!(target_arch = "x86_64"), cpuinfo.as_deref(), env_val.as_deref())
+}
+
 /// Expected ONNX Runtime shared library file name for a given `target_os`.
 pub fn ort_dylib_filename(target_os: &str) -> &'static str {
     match target_os {
@@ -64,9 +135,22 @@ fn build_session_builder() -> Result<ort::session::builder::SessionBuilder, Box<
     // MlasGemmQuantThreaded (`QgemmU8S8KernelAmx`) leaks AMX tile state across
     // worker threads and corrupts INT8 inference non-deterministically. Pinning
     // one intra/inter-op thread keeps execution deterministic without hurting
-    // single-image latency on small CoMER tensors.
+    // single-image latency on small CoMER tensors. Non-AMX Linux hosts keep ORT
+    // defaults unless MATHSCRAP_ORT_INTRA_THREADS overrides it.
     #[cfg(target_os = "linux")]
-    let builder = builder.with_intra_threads(1)?.with_inter_threads(1)?;
+    let builder = {
+        let cfg = current_linux_thread_config();
+        let builder = if let Some(n) = cfg.intra_threads {
+            builder.with_intra_threads(n)?
+        } else {
+            builder
+        };
+        if let Some(n) = cfg.inter_threads {
+            builder.with_inter_threads(n)?
+        } else {
+            builder
+        }
+    };
     #[cfg(all(target_vendor = "apple", feature = "coreml"))]
     let builder = builder.with_execution_providers([ort::execution_providers::CoreMLExecutionProvider::default().build()])?;
     Ok(builder)
@@ -243,5 +327,69 @@ mod tests {
         assert_eq!(resolve_ort_dylib(None, &[dir_a], "android"), None);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cpuinfo_has_amx_detects_amx_int8_and_amx_tile() {
+        assert!(cpuinfo_has_amx("flags\t\t: fpu sse2 avx512f amx_int8\n"));
+        assert!(cpuinfo_has_amx("flags\t\t: fpu sse2 amx_tile\n"));
+        assert!(cpuinfo_has_amx(
+            "processor\t: 0\nflags\t\t: fpu sse2\n\nprocessor\t: 1\nflags\t\t: fpu sse2 amx_bf16 amx_tile amx_int8\n"
+        ));
+
+        assert!(!cpuinfo_has_amx(""));
+        assert!(!cpuinfo_has_amx("flags\t\t: fpu sse2 avx2 avx512f avx512_vnni\n"));
+        assert!(!cpuinfo_has_amx("flags\t\t: fpu sse2 amx_bf16\n"));
+        assert!(!cpuinfo_has_amx("flags\t\t: fpu sse2 amx_int8_fake\n"));
+        assert!(!cpuinfo_has_amx("model name\t: Intel Xeon amx_int8 amx_tile\nflags\t\t: fpu sse2\n"));
+    }
+
+    #[test]
+    fn linux_thread_config_pins_only_on_x86_64_amx() {
+        let amx_info = "flags\t\t: fpu sse2 amx_tile amx_int8\n";
+        let plain_info = "flags\t\t: fpu sse2 avx2\n";
+
+        assert_eq!(
+            resolve_linux_thread_config(true, Some(amx_info), None),
+            LinuxThreadConfig { intra_threads: Some(1), inter_threads: Some(1) }
+        );
+        assert_eq!(
+            resolve_linux_thread_config(true, Some(plain_info), None),
+            LinuxThreadConfig { intra_threads: None, inter_threads: None }
+        );
+        assert_eq!(
+            resolve_linux_thread_config(false, Some(amx_info), None),
+            LinuxThreadConfig { intra_threads: None, inter_threads: None }
+        );
+        assert_eq!(
+            resolve_linux_thread_config(true, None, None),
+            LinuxThreadConfig { intra_threads: None, inter_threads: None }
+        );
+    }
+
+    #[test]
+    fn linux_thread_config_respects_env_override() {
+        let amx_info = "flags\t\t: fpu sse2 amx_int8\n";
+        let plain_info = "flags\t\t: fpu sse2 avx2\n";
+
+        assert_eq!(
+            resolve_linux_thread_config(true, Some(plain_info), Some("1")),
+            LinuxThreadConfig { intra_threads: Some(1), inter_threads: Some(1) }
+        );
+        assert_eq!(
+            resolve_linux_thread_config(true, Some(amx_info), Some(" 4 ")),
+            LinuxThreadConfig { intra_threads: Some(4), inter_threads: None }
+        );
+        for disable in ["0", "default", "AUTO", "Default"] {
+            assert_eq!(
+                resolve_linux_thread_config(true, Some(amx_info), Some(disable)),
+                LinuxThreadConfig { intra_threads: None, inter_threads: None },
+                "override {disable:?} should keep ORT defaults"
+            );
+        }
+        assert_eq!(
+            resolve_linux_thread_config(true, Some(amx_info), Some("bogus")),
+            LinuxThreadConfig { intra_threads: Some(1), inter_threads: Some(1) }
+        );
     }
 }
