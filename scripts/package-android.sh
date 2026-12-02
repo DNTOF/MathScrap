@@ -2,6 +2,14 @@
 # Android APK. Default is a debug-signed APK (sideload with adb). It is not a Play release.
 # Release signing inputs, values never printed:
 #   ANDROID_KEY_ALIAS  ANDROID_KEY_PASSWORD  ANDROID_KEY_BASE64
+#
+# Native OCR note (when enabled with --features native-ocr-load-dynamic + ORT_SKIP_DOWNLOAD=1
+# and com.microsoft.onnxruntime:onnxruntime-android:1.22.0 AAR):
+#   On first run, `NativeOcrPaths::resolve` extracts `models/comer/*` into
+#   `<app_local_data>/models/comer/` from APK `assets/models/comer/` (bundle.resources via
+#   tauri-plugin-fs) or embedded `dist/models/comer/` (AssetResolver). If absent or extraction
+#   fails, `ocr_native_available` reports unavailable and the frontend silently stays on
+#   onnxruntime-web.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

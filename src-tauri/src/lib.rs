@@ -44,6 +44,7 @@ fn mcp_result(
 // The resource layout rules (`ocr_paths`) are shared by the feature builds and
 // stay compiled everywhere, so their regression tests run in both
 // configurations.
+pub mod ocr_extract;
 pub mod ocr_paths;
 #[cfg(feature = "native-ocr")]
 pub mod ocr_native;

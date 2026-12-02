@@ -18,9 +18,7 @@ pub(crate) const VOCAB_JSON: &str = "vocab.json";
 /// Higher-precision pair for the low-confidence re-decode (weight-only INT8,
 /// float activations; scripts/make-w8f32-models.py). Optional: without them
 /// the re-decode runs on the INT8 pair.
-#[cfg_attr(not(feature = "native-ocr"), allow(dead_code))]
 pub(crate) const PRECISE_ENCODER_ONNX: &str = "encoder_w8f32.onnx";
-#[cfg_attr(not(feature = "native-ocr"), allow(dead_code))]
 pub(crate) const PRECISE_DECODER_ONNX: &str = "decoder_w8f32.onnx";
 
 pub(crate) const MODEL_DIR: &str = "models/comer";
@@ -31,10 +29,12 @@ pub const PRODUCT_NAME: &str = "MathScrap";
 /// The three files the native pipeline cannot start without.
 pub(crate) const REQUIRED_FILES: [&str; 3] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON];
 
+/// Optional higher-precision pair for the low-confidence re-decode.
+pub(crate) const OPTIONAL_FILES: [&str; 2] = [PRECISE_ENCODER_ONNX, PRECISE_DECODER_ONNX];
+
 /// Everything `tauri.{windows,linux,macos}.conf.json` ships as bundle
 /// resources — the required three plus the optional higher-precision pair —
 /// and all the model-bytes command is allowed to serve.
-#[cfg_attr(not(feature = "native-ocr"), allow(dead_code))]
 pub(crate) const MODEL_FILES: [&str; 5] = [ENCODER_ONNX, DECODER_ONNX, VOCAB_JSON, PRECISE_ENCODER_ONNX, PRECISE_DECODER_ONNX];
 
 /// Runtime target OS used to expand platform-specific bundle resource roots.

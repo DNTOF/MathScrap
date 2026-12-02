@@ -52,19 +52,85 @@ pub struct NativeCandidate {
 impl NativeOcrPaths {
     /// Bundle resources first (installed app), then the directory holding the
     /// executable — `tauri dev` and plain cargo runs get the same files staged
-    /// there by the build script. The lookup rules themselves live in
-    /// [`crate::ocr_paths`], pure and tested without a Tauri runtime. Generic
-    /// over the runtime so the packaged-layout probe can drive it with tauri's
-    /// mock runtime.
+    /// there by the build script. On Android, `resource_dir()` is
+    /// `asset://localhost`, so if no filesystem candidate holds `models/comer`,
+    /// extract the bundled model assets into `<app_local_data>/models/comer`.
+    /// The lookup rules themselves live in [`crate::ocr_paths`], pure and
+    /// tested without a Tauri runtime. Generic over the runtime so the
+    /// packaged-layout probe can drive it with tauri's mock runtime.
     pub fn resolve<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<NativeOcrPaths, String> {
         let appdir = std::env::var_os("APPDIR").filter(|v| !v.is_empty()).map(PathBuf::from);
-        resolve_roots(&candidate_roots_for(
+        let resolved = resolve_roots(&candidate_roots_for(
             TargetPlatform::current(),
             app.path().resource_dir().ok(),
             current_exe_dir(),
             appdir,
-        ))
+        ));
+        #[cfg(target_os = "android")]
+        if let Err(bundle_err) = resolved {
+            return resolve_android_extracted(app).or(Err(bundle_err));
+        }
+        resolved
     }
+}
+
+#[cfg(target_os = "android")]
+struct TauriAndroidAssetSource<'a, R: tauri::Runtime> {
+    app: &'a tauri::AppHandle<R>,
+    resource_dir: Option<PathBuf>,
+}
+
+#[cfg(target_os = "android")]
+impl<R: tauri::Runtime> crate::ocr_extract::ModelAssetSource for TauriAndroidAssetSource<'_, R> {
+    fn read_asset(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        use std::io::Read;
+
+        let valid = crate::ocr_extract::validate_model_filename(name)?;
+        let rel = format!("{MODEL_DIR}/{valid}");
+
+        // Primary: APK assets under `bundle.resources` (`asset://localhost/models/comer/<name>`),
+        // read through tauri-plugin-fs's Android AssetManager bridge.
+        if let Some(res_dir) = self.resource_dir.as_ref() {
+            if let Some(fs) = self.app.try_state::<tauri_plugin_fs::Fs<R>>() {
+                let mut opts = tauri_plugin_fs::OpenOptions::new();
+                opts.read(true);
+                if let Ok(mut file) = fs.open(res_dir.join(&rel), opts) {
+                    let mut bytes = Vec::new();
+                    if file.read_to_end(&mut bytes).is_ok() && !bytes.is_empty() {
+                        return Ok(Some(bytes));
+                    }
+                }
+            }
+        }
+
+        // Fallback: embedded frontendDist (`dist/models/comer/<name>`).
+        if let Some(asset) = self.app.asset_resolver().get(rel) {
+            if !asset.bytes.is_empty() {
+                return Ok(Some(asset.bytes));
+            }
+        }
+
+        Ok(None)
+    }
+}
+
+#[cfg(target_os = "android")]
+fn resolve_android_extracted<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<NativeOcrPaths, String> {
+    static EXTRACT_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = EXTRACT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let data_dir = app
+        .path()
+        .app_local_data_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| format!("app data dir: {e}"))?;
+    let dest_dir = data_dir.join(MODEL_DIR);
+    let source = TauriAndroidAssetSource {
+        app,
+        resource_dir: app.path().resource_dir().ok(),
+    };
+    let report = crate::ocr_extract::sync_models_to_dir(&source, &dest_dir, Some(env!("CARGO_PKG_VERSION")))?;
+    Ok(NativeOcrPaths { models_dir: report.dest_dir })
 }
 
 fn current_exe_dir() -> Option<PathBuf> {
