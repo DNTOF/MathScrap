@@ -55,7 +55,7 @@ for (const [file, staged] of [['src-tauri/build.rs', buildStaged], ['scripts/pac
 // before the duplicated model files are stripped out of it, and the packaging
 // script enables the strip. A plain `tauri build` without the packaging
 // script must keep its self-contained web bundle, so the switch only lives in
-// package-windows.sh.
+// package-windows.sh (and package-linux.sh for Linux).
 const beforeBuild = conf.build?.beforeBuildCommand ?? '';
 const verifyAt = beforeBuild.indexOf('verify-packaged-dist');
 const stripAt = beforeBuild.indexOf('strip-dist-models');
@@ -66,9 +66,39 @@ check(verifyAt !== -1 && stripAt !== -1 && verifyAt < stripAt,
 check(packageSh.includes('MATHSCRAP_STRIP_DIST_MODELS=1'),
   'package-windows.sh must set MATHSCRAP_STRIP_DIST_MODELS=1');
 
+// Linux packaging: mirror the same resource declaration and dist-model dedupe
+// hook in tauri.linux.conf.json + scripts/package-linux.sh.
+const linuxConf = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.linux.conf.json'), 'utf8'));
+const linuxResources = linuxConf.bundle?.resources;
+check(linuxResources && !Array.isArray(linuxResources), 'tauri.linux.conf.json bundle.resources must map source -> target');
+const linuxDeclared = new Set();
+for (const [source, target] of Object.entries(linuxResources ?? {})) {
+  const sourceFile = join(root, 'src-tauri', source);
+  check(existsSync(sourceFile), `tauri.linux.conf.json declared resource source is missing: ${source}`);
+  check(target.startsWith('models/comer/') && basename(target) === basename(source),
+    `tauri.linux.conf.json target must sit under models/comer/ with the same name: ${source} -> ${target}`);
+  linuxDeclared.add(basename(target));
+}
+for (const name of declared.keys()) {
+  check(linuxDeclared.has(name), `tauri.linux.conf.json never declares ${name} under models/comer`);
+}
+for (const name of linuxDeclared) {
+  check(declared.has(name), `tauri.linux.conf.json declares ${name}, which tauri.windows.conf.json does not`);
+}
+const linuxBeforeBuild = linuxConf.build?.beforeBuildCommand ?? '';
+const linuxVerifyAt = linuxBeforeBuild.indexOf('verify-packaged-dist');
+const linuxStripAt = linuxBeforeBuild.indexOf('strip-dist-models');
+check(linuxVerifyAt !== -1, 'tauri.linux.conf.json beforeBuildCommand must run verify-packaged-dist');
+check(linuxStripAt !== -1, 'tauri.linux.conf.json beforeBuildCommand must run strip-dist-models');
+check(linuxVerifyAt !== -1 && linuxStripAt !== -1 && linuxVerifyAt < linuxStripAt,
+  'tauri.linux.conf.json beforeBuildCommand must verify-packaged-dist before strip-dist-models');
+const linuxPackageSh = readFileSync(join(root, 'scripts/package-linux.sh'), 'utf8');
+check(linuxPackageSh.includes('--features native-ocr'), 'package-linux.sh must build with --features native-ocr');
+check(linuxPackageSh.includes('MATHSCRAP_STRIP_DIST_MODELS=1'), 'package-linux.sh must set MATHSCRAP_STRIP_DIST_MODELS=1');
+
 if (failures.length > 0) {
   console.error(`ocr resources: ${failures.length} layout mismatch(es)`);
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`ocr resources: ${declared.size} declared model files, present in the repo and staged by build.rs and package-windows.sh under models/comer; windows build verifies the full dist before stripping it and sets MATHSCRAP_STRIP_DIST_MODELS=1`);
+console.log(`ocr resources: ${declared.size} declared model files, present in the repo and staged by build.rs and package-windows.sh under models/comer; Windows and Linux configs verify the full dist before stripping it and set MATHSCRAP_STRIP_DIST_MODELS=1`);

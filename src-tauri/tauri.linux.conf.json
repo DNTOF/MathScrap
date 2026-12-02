@@ -1,5 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "npm run build && node scripts/verify-packaged-dist.mjs && node scripts/strip-dist-models.mjs"
+  },
   "bundle": {
     "resources": {
       "../public/models/comer/encoder_int8.onnx": "models/comer/encoder_int8.onnx",
