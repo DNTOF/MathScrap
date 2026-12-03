@@ -1,4 +1,4 @@
-//! Windowless probe for a packaged Windows layout: point `MATHSCRAP_PACKAGED_DIR`
+//! Windowless probe for a packaged Windows (or, since R6, Linux .deb) layout: point `MATHSCRAP_PACKAGED_DIR`
 //! at a directory holding an extracted NSIS install or portable zip
 //! (`mathscrap.exe` beside `models/comer/`), and this probe verifies the real
 //! bundle-resource resolution plus a real fixture recognition inside it —
@@ -63,14 +63,36 @@ mod probe {
             std::process::exit(probe_inside(&root));
         }
 
-        // Outer run: stage this probe binary into the layout root — on Windows
-        // that directory is both `resource_dir()` and the exe-dir fallback —
-        // and re-execute it there.
+        // Outer run: stage this probe binary where the running app would sit and
+        // re-execute it there. On Windows that is the layout root (it is both
+        // `resource_dir()` and the exe-dir fallback). On Linux a .deb keeps the
+        // executable in `usr/bin` and resolves resources through
+        // `../lib/<productName>`; tauri's mock runtime names the package `test`,
+        // so a throw-away `usr/lib/test -> MathScrap` link stands in for it and
+        // is removed again afterwards. Extract the .deb with `dpkg-deb -x`.
         let self_exe = std::env::current_exe().expect("probe binary path");
-        let staged = root.join(format!("ocr-layout-probe{}", std::env::consts::EXE_SUFFIX));
+        let exe_name = format!("ocr-layout-probe{}", std::env::consts::EXE_SUFFIX);
+        #[cfg(target_os = "linux")]
+        let (staged, link) = {
+            let bin_dir = root.join("usr/bin");
+            let lib_dir = root.join("usr/lib");
+            if !bin_dir.is_dir() || !lib_dir.join("MathScrap").is_dir() {
+                eprintln!("packaged-layout probe FAILED: {root:?} is not an extracted .deb (need usr/bin and usr/lib/MathScrap)");
+                std::process::exit(1);
+            }
+            let link = lib_dir.join("test");
+            if !link.exists() {
+                std::os::unix::fs::symlink("MathScrap", &link).expect("creating the mock-runtime resource link");
+            }
+            (bin_dir.join(&exe_name), link)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let staged = root.join(&exe_name);
         std::fs::copy(&self_exe, &staged).unwrap_or_else(|e| panic!("staging the probe into the layout: {e}"));
         let output = Command::new(&staged).env(INNER_ENV, "1").env(ROOT_ENV, &root).output().expect("running the staged probe");
         let _ = std::fs::remove_file(&staged);
+        #[cfg(target_os = "linux")]
+        let _ = std::fs::remove_file(&link);
         print!("{}", String::from_utf8_lossy(&output.stdout));
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
         if !output.status.success() {
