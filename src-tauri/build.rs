@@ -1,5 +1,6 @@
 fn main() {
     stage_native_ocr();
+    align_android_pages();
     embed_test_manifest();
     delay_load_graphics_stack();
     tauri_build::build();
@@ -110,4 +111,15 @@ fn delay_load_graphics_stack() {
     // delayimp.lib supplies the delay-load helper the thunks call; found via
     // the LIB path rustc sets up for the Windows SDK.
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
+}
+
+/// Android 15+ devices may run with 16 KB memory pages, and Google Play requires
+/// 16 KB-aligned native libraries for apps targeting Android 15+. NDK r27's
+/// linker still defaults to 4 KB segment alignment (r28+ defaults to 16 KB), so
+/// ask for it explicitly; the cdylib (`libmathscrap_lib.so`) is the only native
+/// library of ours that ends up in the APK. A no-op on every other target.
+fn align_android_pages() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-z,max-page-size=16384");
+    }
 }
