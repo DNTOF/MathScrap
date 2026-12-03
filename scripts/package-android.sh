@@ -3,8 +3,11 @@
 # Release signing inputs, values never printed:
 #   ANDROID_KEY_ALIAS  ANDROID_KEY_PASSWORD  ANDROID_KEY_BASE64
 #
-# Native OCR note (when enabled with --features native-ocr-load-dynamic + ORT_SKIP_DOWNLOAD=1
-# and com.microsoft.onnxruntime:onnxruntime-android:1.22.0 AAR):
+# Native OCR (opt in with --native-ocr): builds with --features native-ocr-load-dynamic and
+# ORT_SKIP_DOWNLOAD=1, and adds the com.microsoft.onnxruntime:onnxruntime-android:1.22.0 AAR
+# (its jni/<abi>/libonnxruntime.so) to the generated Gradle project so it lands in the APK's lib/<abi>/.
+# MATHSCRAP_ANDROID_TARGET picks the ABI (aarch64 default; x86_64 for an emulator).
+# Native OCR note (--native-ocr, i.e. native-ocr-load-dynamic + ORT_SKIP_DOWNLOAD=1 + the AAR):
 #   On first run, `NativeOcrPaths::resolve` extracts `models/comer/*` into
 #   `<app_local_data>/models/comer/` from APK `assets/models/comer/` (bundle.resources via
 #   tauri-plugin-fs) or embedded `dist/models/comer/` (AssetResolver). If absent or extraction
@@ -15,14 +18,16 @@ cd "$(dirname "$0")/.."
 
 mode="debug"
 install_sdk=0
+native_ocr=0
 for arg in "$@"; do
   case "$arg" in
     --debug) mode="debug" ;;
     --release) mode="release" ;;
     --install-sdk) install_sdk=1 ;;
+    --native-ocr) native_ocr=1 ;;
     *)
       echo "Unknown argument: $arg" >&2
-      echo "Usage: scripts/package-android.sh [--debug|--release] [--install-sdk]" >&2
+      echo "Usage: scripts/package-android.sh [--debug|--release] [--install-sdk] [--native-ocr]" >&2
       exit 2
       ;;
   esac
@@ -88,6 +93,19 @@ if [[ ! -d src-tauri/gen/android ]]; then
   npx tauri android init --ci
 fi
 
+target="${MATHSCRAP_ANDROID_TARGET:-aarch64}"
+feature_args=()
+if [[ "$native_ocr" -eq 1 ]]; then
+  # The AAR carries libonnxruntime.so for every ABI; ort loads it by bare name at
+  # run time (see comer_native::ort_engine::ensure_runtime_loaded).
+  app_gradle=src-tauri/gen/android/app/build.gradle.kts
+  if ! grep -q 'onnxruntime-android' "$app_gradle"; then
+    sed -i '/^dependencies {/a\    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")' "$app_gradle"
+  fi
+  export ORT_SKIP_DOWNLOAD=1
+  feature_args=(--features native-ocr-load-dynamic)
+fi
+
 mkdir -p packaging/out
 if [[ "$mode" == "release" ]]; then
   if [[ -z "${ANDROID_KEY_ALIAS:-}" || -z "${ANDROID_KEY_PASSWORD:-}" || -z "${ANDROID_KEY_BASE64:-}" ]]; then
@@ -96,13 +114,13 @@ if [[ "$mode" == "release" ]]; then
     exit 2
   fi
   node scripts/android-release-signing.mjs
-  npx tauri android build --apk --target aarch64 --split-per-abi --ci
+  npx tauri android build --apk --target "$target" --split-per-abi --ci "${feature_args[@]}"
   label="release-signed"
 else
   # Keep the debug APK installable without embedding full Rust debuginfo.
   # The signature is still the Android debug keystore, not a Play release key.
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=symbols \
-    npx tauri android build --debug --apk --target aarch64 --split-per-abi --ci
+    npx tauri android build --debug --apk --target "$target" --split-per-abi --ci "${feature_args[@]}"
   label="debug-signed"
 fi
 
@@ -127,7 +145,7 @@ if [[ "$mode" == "debug" && -f "$HOME/.android/debug.keystore" ]]; then
     "$tools/zipalign" -f -p 4 "$tmp" "${apk}.aligned"
     "$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey "${apk}.aligned"
     mv "${apk}.aligned" "$apk"
-    rm -f "$tmp" "${apk}.idsig"
+    rm -f "$tmp" "${apk}.idsig" "${apk}.aligned.idsig"
   done
 fi
 if [[ "$copied" -ne 1 ]]; then
