@@ -105,7 +105,8 @@ impl<R: tauri::Runtime> crate::ocr_extract::ModelAssetSource for TauriAndroidAss
 
         // Fallback: embedded frontendDist (`dist/models/comer/<name>`).
         if let Some(asset) = self.app.asset_resolver().get(rel) {
-            if !asset.bytes.is_empty() {
+            // `get` falls back to index.html for unknown paths; never treat that as a model.
+            if !asset.bytes.is_empty() && !crate::ocr_extract::looks_like_html_fallback(&asset.mime_type, &asset.bytes) {
                 return Ok(Some(asset.bytes));
             }
         }

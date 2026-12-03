@@ -27,6 +27,22 @@ pub fn validate_model_filename(name: &str) -> Result<&str, String> {
     }
 }
 
+/// Tauri's embedded-asset lookup never reports "missing": an unknown path falls
+/// back to `<path>.html`, `<path>/index.html` and finally `index.html` (the SPA
+/// fallback). A model read from the embedded `frontendDist` — the Android
+/// fallback source when the APK has no `assets/models/comer` — must therefore
+/// not be taken at face value: if the files were stripped from `dist`, the
+/// resolver would hand back the app's `index.html`, which must never be written
+/// out as `encoder_int8.onnx`. Model files are never HTML.
+pub fn looks_like_html_fallback(mime_type: &str, bytes: &[u8]) -> bool {
+    if mime_type.trim().to_ascii_lowercase().starts_with("text/html") {
+        return true;
+    }
+    let head: Vec<u8> = bytes.iter().take(64).copied().collect();
+    let head = String::from_utf8_lossy(&head).trim_start().to_ascii_lowercase();
+    head.starts_with("<!doctype html") || head.starts_with("<html")
+}
+
 /// Abstract asset reader for bundled `models/comer/*` files.
 pub trait ModelAssetSource {
     /// Optional expected byte length for fast idempotency checks without
@@ -272,6 +288,17 @@ mod tests {
     use crate::ocr_paths::{status_at, NativeOcrPaths, DECODER_ONNX, ENCODER_ONNX, PRECISE_DECODER_ONNX, PRECISE_ENCODER_ONNX, VOCAB_JSON};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn html_fallback_is_detected_and_models_are_not() {
+        assert!(looks_like_html_fallback("text/html", b"anything"));
+        assert!(looks_like_html_fallback("Text/HTML; charset=utf-8", b""));
+        assert!(looks_like_html_fallback("application/octet-stream", b"\n  <!DOCTYPE html><html></html>"));
+        assert!(looks_like_html_fallback("", b"<html lang=\"en\">"));
+        assert!(!looks_like_html_fallback("application/octet-stream", b"\x08\x07\x12\x04onnx"));
+        assert!(!looks_like_html_fallback("application/json", b"{\"<s>\": 0}"));
+        assert!(!looks_like_html_fallback("application/octet-stream", &[]));
+    }
 
     fn scratch(tag: &str) -> PathBuf {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock set").as_nanos();
